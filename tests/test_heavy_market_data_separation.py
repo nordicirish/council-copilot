@@ -1925,6 +1925,8 @@ class TestRoutineHeavyCycleTtls(_HeavyMarketDataTestBase):
             self.assertEqual(stats_forced["historical_enqueued"], 1)
             self.assertEqual(stats_forced["gex_enqueued"], 1)
 
+        # A fresh queue: the forced jobs above fail (no provider) and put AAPL in cooldown once they finish.
+        with _isolated_all_coordinators() as (heavy_coord, _, _, _, _, _):
             stats_default = fs.coordinate_heavy_market_data_cycle(
                 ["AAPL"],
                 tickers_obj={"AAPL": SimpleNamespace()},

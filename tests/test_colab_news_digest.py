@@ -311,7 +311,7 @@ class TestJobsAndEgress(unittest.TestCase):
                                           config_loader=lambda: colab_mcp_client.ColabMCPConfig(mode="stdio"),
                                           client_factory=lambda cfg: MagicMock())
 
-    def _stale_bundle(self, service=None):
+    def _stale_bundle(self, service=None, live_prices=None):
         # Bundle symbols as export_colab_bundle builds them: holdings, watchlist, then every
         # daily-history cache symbol (stale tickers, reference ETFs, ^ indices).
         return {"symbols": ["NVDA", "PLTR", "GOOG", "AMZN", "UUP", "^VIX"], "portfolio_weights_pct": {"NVDA": 100.0}}
