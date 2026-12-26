@@ -3,8 +3,10 @@
 import json
 import os
 import sys
+import tempfile
+import threading
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -14,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 import agent_framework
 import council_context
 import main
+import peak_predictor
 import prompt_budget
 import tools
 import web_server
@@ -87,6 +90,66 @@ class TestSections(unittest.TestCase):
         self.assertIn("summary", out["AAA"])
         self.assertNotIn("summary", council_context.news_grounding(NEWS, [{"ticker": "AAA"}], True)["AAA"])
         self.assertEqual(council_context.news_grounding(None, None), {})
+
+
+class TestTimingAndBuyback(unittest.TestCase):
+    PROFILE = {"status": "ok", "sessions_analyzed": 60, "median_peak_time_et": "10:00", "pct_peaking_before_1030": 63.3,
+               "morning_drop_p50_pct": 1.9, "upside_from_open_p75_pct": 1.6}
+    OPEN_TIME = datetime(2026, 12, 24, 16, 0, tzinfo=timezone.utc)
+
+    def _trade(self, ticker, when, side="SELL"):
+        return {"ticker": ticker, "side": side, "executed_at_utc": when}
+
+    def test_timing_has_no_price_target_and_skips_short_histories(self):
+        out = council_context.intraday_timing({"AAA": self.PROFILE, "NEW": {**self.PROFILE, "sessions_analyzed": 12}})
+        self.assertEqual(out["stocks"], {"AAA": {
+            "sessions": 60, "median_high_et": "10:00", "pct_highs_before_1030": 63.3, "usual_drop_after_morning_high_pct": 1.9}})
+        self.assertIsNone(council_context.intraday_timing({}))
+
+    def test_saved_profiles_are_read_without_downloading(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "peaks.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"tickers": {"AAA": {"cached_at": 1000.0, "profile": self.PROFILE},
+                                       "OLD": {"cached_at": 1.0, "profile": self.PROFILE}}}, f)
+            with patch("yfinance.Ticker", side_effect=AssertionError("no downloads")):
+                out = peak_predictor.saved_peak_profiles(["AAA", "OLD", "NONE"], 100, cache_path=path, now_ts=1050.0)
+        self.assertEqual(list(out), ["AAA"])
+
+    def test_sold_today_uses_the_new_york_date(self):
+        late = datetime(2026, 12, 25, 1, 0, tzinfo=timezone.utc)  # still 24 December in New York
+        rows = [self._trade("AAA", "2026-12-24T16:00:00Z"), self._trade("AAA", "2026-12-24T15:00:00Z"),
+                self._trade("BUY", "2026-12-24T16:00:00Z", "BUY"), self._trade("OLD", "2026-12-23T16:00:00Z"),
+                self._trade("BAD", None)]
+        self.assertEqual(council_context.sold_today(rows, late), ["AAA"])
+
+    def test_buyback_checklist_only_for_stocks_sold_today_while_open(self):
+        service = MagicMock()
+        service.list_trades.return_value = [self._trade("AAA", "2026-12-24T15:00:00Z"), self._trade("ERR", "2026-12-24T15:00:00Z")]
+
+        def checklist(sym):
+            if sym == "ERR":
+                raise RuntimeError("no prices")
+            return {"ticker": sym, "checks": []}
+
+        with patch.object(web_server, "get_persistence_service", return_value=service), \
+             patch.object(web_server.buyback_check, "buyback_checklist", side_effect=checklist) as check:
+            self.assertIsNone(web_server._buyback_checks_for_council("CLOSED", self.OPEN_TIME))
+            self.assertIsNone(web_server._buyback_checks_for_council("OPEN", self.OPEN_TIME + timedelta(days=1)))
+            check.assert_not_called()
+            out = web_server._buyback_checks_for_council("OPEN", self.OPEN_TIME)
+        self.assertEqual(out["stocks"], {"AAA": {"ticker": "AAA", "checks": []}, "ERR": {"available": False}})
+
+    def test_slow_buyback_check_does_not_hold_up_the_chat(self):
+        service = MagicMock()
+        service.list_trades.return_value = [self._trade("AAA", "2026-12-24T15:00:00Z")]
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with patch.object(web_server, "get_persistence_service", return_value=service), \
+             patch.object(web_server, "BUYBACK_WAIT_SEC", 0.05), \
+             patch.object(web_server.buyback_check, "buyback_checklist", side_effect=lambda _s: release.wait(5)):
+            out = web_server._buyback_checks_for_council("OPEN", self.OPEN_TIME)
+        self.assertEqual(out["stocks"], {"AAA": {"available": False}})
 
 
 class TestTickerFields(unittest.TestCase):

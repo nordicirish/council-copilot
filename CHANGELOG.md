@@ -8,6 +8,14 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### The Council sees when holdings usually peak, and the buy-back checklist (`python/council_context.py`)
+- Each chat includes the usual time of the daily high and the usual drop after the morning high for your holdings. The predicted sell price and exhaustion score are left out: tested on 24 newer sessions, selling at the predicted level did no better than holding to the close.
+- If you sold a stock today and the market is open, the Trade page's buy-back checklist for it is included.
+
+### The news check stays current and survives restarts (`python/fetch_stocks.py`)
+- Each stock's news is checked again after 4 hours; before, it was checked once and then kept until the app restarted.
+- Results are saved to `cache/news_grounding.json` and loaded at startup, leaving out anything over 48 hours old.
+
 ### The AI Council sees the same records as the dashboard (`python/council_context.py`)
 - Each chat now includes the background news check, your last 10 recorded trades, armed alerts, and alerts fired in the last 48 hours.
 - Recent decisions are no longer crowded out by fired alerts, in the chat data or in `read_decision_log`.

@@ -306,6 +306,23 @@ def compute_historical_peak_profile(
     return profile
 
 
+def saved_peak_profiles(
+    tickers: Sequence[str], max_age_sec: float, cache_path: str = DEFAULT_PEAK_CACHE_PATH, now_ts: Optional[float] = None
+) -> Dict[str, Dict[str, Any]]:
+    """Profiles already on disk and recent enough. Never downloads, so a chat never waits for it."""
+    ts = time.time() if now_ts is None else float(now_ts)
+    with _CACHE_LOCK:
+        saved = _read_cache(cache_path)["tickers"]
+    out = {}
+    for sym in tickers:
+        hit = saved.get(sym)
+        profile = hit.get("profile") if isinstance(hit, dict) else None
+        cached_at = _safe_float(hit.get("cached_at")) if isinstance(hit, dict) else None
+        if isinstance(profile, dict) and profile.get("status") == "ok" and cached_at and ts - cached_at <= max_age_sec:
+            out[sym] = profile
+    return out
+
+
 def _thaw_value(obj: Any) -> Any:
     """Recursively converts read-only Mapping/Sequence snapshots to plain dict/list."""
     if isinstance(obj, dict):

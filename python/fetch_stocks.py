@@ -1142,6 +1142,54 @@ def _clean_grounding_result(parsed: Any) -> dict:
     return clean
 
 
+NEWS_GROUNDING_PATH = os.path.join("cache", "news_grounding.json")
+NEWS_GROUNDING_REFRESH = timedelta(hours=4)
+NEWS_GROUNDING_MAX_SAVED_AGE = timedelta(hours=48)
+
+
+def _news_grounding_age(entry: Any, now: datetime) -> Optional[timedelta]:
+    """How long ago this news was checked, or None when its time is missing, unreadable or in the future."""
+    try:
+        checked = datetime.fromisoformat(str(entry["processed_at"]).replace("Z", "+00:00"))
+        age = now - checked
+    except (KeyError, TypeError, ValueError):
+        return None
+    return age if age >= timedelta(0) else None
+
+
+def _news_grounding_due(entry: Any, now: datetime) -> bool:
+    age = _news_grounding_age(entry, now)
+    return age is None or age >= NEWS_GROUNDING_REFRESH
+
+
+def _save_news_grounding(grounding: Dict[str, dict]) -> None:
+    try:
+        atomic_write_json(NEWS_GROUNDING_PATH, dict(grounding), indent=2)
+    except Exception as e:
+        print(f"[Cache Warning] Failed to save news check: {e}")
+
+
+def _load_news_grounding(now: datetime) -> Dict[str, dict]:
+    """News saved before the last restart, re-checked field by field. Entries past 48 hours are left out."""
+    try:
+        saved = atomic_read_json(NEWS_GROUNDING_PATH, default={})
+    except Exception as e:
+        print(f"[Cache Warning] Failed to load saved news check: {e}")
+        return {}
+    loaded = {}
+    for symbol, entry in (saved.items() if isinstance(saved, dict) else ()):
+        age = _news_grounding_age(entry, now)
+        if age is None or age > NEWS_GROUNDING_MAX_SAVED_AGE or not _GROUNDING_SYMBOL_RE.match(symbol):
+            continue
+        try:
+            clean = _clean_grounding_result(entry)
+        except ValueError:
+            continue
+        checked_at = entry["processed_at"]
+        loaded[symbol] = {**clean, "processed_at": checked_at, "timestamp": checked_at, "symbol": symbol}
+    return loaded
+
+
 def _execute_news_grounding_raw(symbol: str, cancel_check: Optional[Callable[[], bool]] = None) -> dict:
     """
     Internal raw execution of news grounding via Antigravity Agent.
@@ -7435,6 +7483,9 @@ def run_daemon():
     try:
         print(f"{CYAN}Initializing GEM Dashboard v16.0 (Data Hardened + Trend)...{RESET}")
         tickers_obj = {sym: yf.Ticker(sym) for sym in ALL_TICKERS}
+        with DYNAMIC_SCOUT_CACHE_LOCK:
+            cache.qualitative_grounding = {**_load_news_grounding(datetime.now(timezone.utc)), **cache.qualitative_grounding}
+            saved_grounding = cache.qualitative_grounding
 
         print(f"{YELLOW}Scheduling initial heavy fetch (non-blocking)...{RESET}")
         def _set_boot(phase, progress, total, sym, status_msg=None):
@@ -7500,6 +7551,10 @@ def run_daemon():
                 coordinator=daemon_bg_coord,
                 applicator=daemon_bg_app,
             )
+            # Applying a result swaps in a new dict, so a different object means there is news to save.
+            if cache.qualitative_grounding is not saved_grounding:
+                saved_grounding = cache.qualitative_grounding
+                _save_news_grounding(saved_grounding)
 
             # Dynamically reload TICKERS and MACRO_TICKERS from SSOT on every cycle
             try:
@@ -7529,8 +7584,9 @@ def run_daemon():
             if is_heavy and get_global_state_snapshot().get("tickers"):
                 update_global_state_snapshot(lambda s: {**s, "is_heavy_refresh": True})
                 try:
+                    news_now = datetime.now(timezone.utc)
                     for p_sym in list(TICKERS):
-                        if p_sym not in cache.qualitative_grounding:
+                        if _news_grounding_due(cache.qualitative_grounding.get(p_sym), news_now):
                             enqueue_news_grounding(p_sym, obs_time=None)
                 except Exception as g_err:
                     print(f"[Daemon Grounding Warning]: {g_err}")

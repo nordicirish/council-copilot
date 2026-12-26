@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import collections.abc
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
+from zoneinfo import ZoneInfo
 
 ALERT_OUTCOME = "ALERT_FIRED"
 MAX_DECISIONS = 10
@@ -18,6 +19,17 @@ MAX_ARMED_ALERTS = 30
 MAX_FIRED_ALERTS = 10
 FIRED_ALERT_WINDOW = timedelta(hours=48)
 _TEXT_CAP = 180
+_NY_TZ = ZoneInfo("America/New_York")
+MIN_TIMING_SESSIONS = 30
+MAX_BUYBACK_CHECKS = 3
+TIMING_NOTE = (
+    "When each holding usually hits its daily high (last ~60 sessions). Timing context only: a tendency, "
+    "not a price target or a sell signal."
+)
+BUYBACK_NOTE = (
+    "The Trade page's checklist for stocks sold today. ok=null means unknown. It has not been tested for "
+    "profit, and passing every check is not a reason to buy on its own."
+)
 
 _TRADE_FIELDS = ("ticker", "side", "shares", "price_usd", "executed_at_utc", "realized_pnl_eur")
 _ARMED_FIELDS = ("ticker", "metric", "op", "target", "target_ref", "label", "source")
@@ -81,6 +93,38 @@ def alert_summary(payload: Any, now: Optional[datetime] = None) -> Dict[str, Any
         "fired_last_48h_count": len(fired),
         "fired_last_48h": [event for _, event in fired[:MAX_FIRED_ALERTS]],
     }
+
+
+def intraday_timing(profiles: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """When holdings usually peak, and how far they usually drop after the morning high. No sell prices or scores."""
+    fields = {
+        "sessions": "sessions_analyzed",
+        "median_high_et": "median_peak_time_et",
+        "pct_highs_before_1030": "pct_peaking_before_1030",
+        "usual_drop_after_morning_high_pct": "morning_drop_p50_pct",
+    }
+    stocks = {
+        sym: {name: p[key] for name, key in fields.items() if p.get(key) is not None}
+        for sym, p in profiles.items()
+        if (p.get("sessions_analyzed") or 0) >= MIN_TIMING_SESSIONS
+    }
+    return {"note": TIMING_NOTE, "stocks": stocks} if stocks else None
+
+
+def sold_today(trades: Any, now: datetime) -> List[str]:
+    """Tickers with a recorded sale on this New York date, newest first."""
+    today = now.astimezone(_NY_TZ).date()
+    out: List[str] = []
+    for row in _rows(trades):
+        try:
+            when = datetime.fromisoformat(str(row.get("executed_at_utc")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        sym = str(row.get("ticker") or "").strip().upper()
+        if row.get("side") == "SELL" and when.tzinfo is not None and when.astimezone(_NY_TZ).date() == today:
+            if sym and sym not in out:
+                out.append(sym)
+    return out
 
 
 def news_grounding(grounding: Any, tickers: Any, headlines_only: bool = False) -> Dict[str, Dict[str, Any]]:

@@ -11,6 +11,8 @@ import math
 import re
 import collections.abc
 import uuid
+from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -133,7 +135,7 @@ try:
         is_agent_caller,
     )
     from macro_calendar import get_macro_calendar_status
-    from peak_predictor import predict_daily_peak
+    from peak_predictor import predict_daily_peak, saved_peak_profiles
     from sec_edgar import fetch_recent_sec_filings
     import daily_review
     import sec_risk_overrides
@@ -165,7 +167,7 @@ except ImportError:
         is_agent_caller,
     )
     from python.macro_calendar import get_macro_calendar_status
-    from python.peak_predictor import predict_daily_peak
+    from python.peak_predictor import predict_daily_peak, saved_peak_profiles
     from python.sec_edgar import fetch_recent_sec_filings
     from python import daily_review
     from python import sec_risk_overrides
@@ -651,6 +653,43 @@ def _recent_trades_for_council(limit: int = council_context.MAX_TRADES) -> Optio
         return council_context.recent_trades(get_persistence_service().list_trades(limit=limit), limit)
     except Exception as e:
         framework.log(f"[System Warning] Optional trade journal read failed: {redact_secrets(str(e))}")
+        return None
+
+
+PEAK_TIMING_MAX_AGE_SEC = 7 * 86400
+BUYBACK_WAIT_SEC = 8.0
+
+
+def _intraday_timing_for_council(tickers: List[str]) -> Optional[Dict[str, Any]]:
+    try:
+        return council_context.intraday_timing(saved_peak_profiles(tickers, PEAK_TIMING_MAX_AGE_SEC))
+    except Exception as e:
+        framework.log(f"[System Warning] Optional peak timing failed: {redact_secrets(str(e))}")
+        return None
+
+
+def _buyback_checks_for_council(market_status: Any, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """The buy-back checklist for stocks sold today, while the market is open; otherwise None."""
+    if str(market_status or "").strip().upper() != "OPEN":
+        return None
+    try:
+        trades = get_persistence_service().list_trades(limit=50)
+        sold = council_context.sold_today(trades, now or datetime.now(timezone.utc))[:council_context.MAX_BUYBACK_CHECKS]
+        if not sold:
+            return None
+        pool = ThreadPoolExecutor(max_workers=len(sold))
+        try:
+            jobs = {sym: pool.submit(buyback_check.buyback_checklist, sym) for sym in sold}
+            wait(jobs.values(), timeout=BUYBACK_WAIT_SEC)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)  # slow price downloads must not hold up the chat
+        stocks = {
+            sym: job.result() if job.done() and not job.cancelled() and job.exception() is None else {"available": False}
+            for sym, job in jobs.items()
+        }
+        return {"note": council_context.BUYBACK_NOTE, "stocks": stocks}
+    except Exception as e:
+        framework.log(f"[System Warning] Optional buy-back check failed: {redact_secrets(str(e))}")
         return None
 
 
@@ -2074,6 +2113,12 @@ def chat_endpoint(req: ChatRequest):
                     "recent_trades": _recent_trades_for_council(),
                     "alerts": council_context.alert_summary(ALERT_MONITOR.get_dashboard_payload()),
                 }
+                timing = _intraday_timing_for_council(sorted(held_for_rot))
+                if timing:
+                    data_packet["intraday_timing"] = timing
+                buyback = _buyback_checks_for_council(live_state.get("status"))
+                if buyback:
+                    data_packet["buyback_checks"] = buyback
                 if should_attach_charts(req):
                     try:
                         from fetch_stocks import build_compact_intraday_1m_summary
