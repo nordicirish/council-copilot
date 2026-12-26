@@ -59,6 +59,11 @@ async function fetchQuantScoutCandidates() {
         if (staleEl) {
             staleEl.hidden = !Boolean(payload.loaded && cands.length && _lastQuantScoutMeta.stale);
         }
+        const partialEl = document.getElementById('colab-scout-partial-note');
+        if (partialEl) {
+            partialEl.hidden = !(cands.length && data.universe_complete === false);
+            partialEl.textContent = partialEl.hidden ? '' : `⚠ The full company list could not be loaded, so this scan covered only ${_lastQuantScoutMeta.universe_size} stocks, not 500+. Try scanning again later.`;
+        }
         renderScoutRankingsModal();
     } catch (_) {}
 }

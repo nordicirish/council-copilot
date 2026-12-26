@@ -8,6 +8,11 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: Stock Finder and the News & Earnings Digest cover 500+ stocks again (`python/colab_workers/quant_scout_worker.py`, `python/colab_workers/news_digest_worker.py`, `static/research_digest.js`)
+- Wikipedia had started refusing the scan's request for the S&P 500 list, so it silently screened only its built-in list of 90 stocks plus holdings. The scan now names itself and finds the table by its contents. The digest used the same code and has the same fix.
+- If Wikipedia fails, both jobs use a public S&P 500 list on GitHub (`datasets/s-and-p-500-companies`) instead.
+- When the full list can't be loaded, Stock Finder shows a warning with the real number of stocks, and the digest says so in its notes. The scoring formula is unchanged. Wikipedia no longer carries a Nasdaq-100 table, so Nasdaq-100 names outside the S&P 500 come only from the built-in list.
+
 ### Fix: daily price history is saved to disk again (`python/fetch_stocks.py`)
 - Since 24 November the update loop collected finished price history in an earlier step without counting it, so `cache/daily_history_cache.json` was almost never saved and the app started with old prices. Both steps are now counted.
 

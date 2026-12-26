@@ -3322,6 +3322,10 @@ td.num-col {
     white-space: nowrap;
 }
 
+.scout-partial-note {
+    color: var(--orange, #ffa657);
+}
+
 .scout-vol-rank {
     color: var(--text-muted);
     white-space: nowrap;

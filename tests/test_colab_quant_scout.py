@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -101,6 +102,41 @@ class TestQuantScoutWorker(unittest.TestCase):
         for h in compute_portfolio_risk(held, histories)["holdings"]:
             self.assertEqual([rows[h["ticker"]][k] for k in figures], [h[k] for k in figures], h["ticker"])
         self.assertNotIn("vol_rank_pct", rows["NEWB"])  # too new to rank: left out, never zero
+
+    def test_full_company_list_is_read_wherever_the_table_sits(self):
+        rows = "".join(f"<tr><td>ZQ{i}</td><td>Utilities</td></tr>" for i in range(450))
+        page = ("<table><tr><th>Year</th></tr><tr><td>2026</td></tr></table>"
+                f"<table><tr><th>Symbol</th><th>GICS Sector</th></tr>{rows}</table>")
+        with patch.object(quant_scout_worker, "urlopen") as opened:
+            opened.return_value.__enter__.return_value.read.return_value = page.encode()
+            universe, sectors = quant_scout_worker.fetch_public_universe_with_sectors()
+        self.assertGreater(len(universe), 500)
+        self.assertEqual(sectors["ZQ449"], "Utilities")
+        # The default Python client name is refused with HTTP 403.
+        self.assertNotIn("python", opened.call_args[0][0].get_header("User-agent").lower())
+
+    def test_backup_list_is_used_when_wikipedia_refuses(self):
+        csv = "Symbol,Security,GICS Sector\n" + "".join(f"ZQ{i},Co {i},Utilities\n" for i in range(450))
+
+        def page(url):
+            if "wikipedia" in url:
+                raise OSError("HTTP Error 403")
+            return csv
+
+        with patch.object(quant_scout_worker, "_fetch_page", side_effect=page):
+            universe, sectors = quant_scout_worker.fetch_public_universe_with_sectors()
+        self.assertGreater(len(universe), 500)
+        self.assertEqual(sectors["ZQ449"], "Utilities")
+
+    def test_scan_says_when_only_the_built_in_list_was_used(self):
+        def scan(options):
+            payload = quant_scout_worker.run_quant_scout_job(
+                {"options": options}, history_fetcher=lambda u: {s: _make_price_df(np.full(90, 0.001)) for s in u})
+            return colab_calibration.validate_quant_scout_artifact(payload)
+
+        with patch.object(quant_scout_worker, "urlopen", side_effect=OSError("HTTP Error 403")):
+            self.assertIs(scan({})["universe_complete"], False)
+        self.assertNotIn("universe_complete", scan({"tickers": ["AAPL"]}))  # a chosen list is never "partial"
 
     def test_impossible_context_figures_are_rejected(self):
         base = {"ticker": "AAA", "composite_score": 1.0, "rs_3m_pct": 1.0, "corr_to_portfolio": 0.0,

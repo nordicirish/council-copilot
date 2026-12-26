@@ -2238,6 +2238,20 @@ async function main() {
         window.renderSectorRotationPanel(JSON.parse(JSON.stringify(API['/api/analytics/sector_rotation'])));
     });
 
+    const scoutPayload = API['/api/colab/artifacts/quant_scout'].data;
+    const partialNote = window.document.getElementById('colab-scout-partial-note');
+    const partialHiddenBefore = partialNote.hidden;
+    Object.assign(scoutPayload, { universe_complete: false, universe_size: 98 });
+    await window.fetchQuantScoutCandidates();
+    const partialShown = !partialNote.hidden && partialNote.textContent.includes('only 98 stocks');
+    Object.assign(scoutPayload, { universe_complete: true, universe_size: 520 });
+    await window.fetchQuantScoutCandidates();
+    check('Stock Finder warns when a scan covered only the built-in company list', () => {
+        assert(partialHiddenBefore, 'results without the field show no warning');
+        assert(partialShown, 'a partial scan shows its real size');
+        assert(partialNote.hidden, 'a full scan clears the warning');
+    });
+
     const origQuantFetch = window.fetch;
     let analyticsPhase = 0;
     window.fetch = async (url, opts = {}) => {

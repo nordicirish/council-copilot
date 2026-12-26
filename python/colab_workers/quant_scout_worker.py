@@ -11,9 +11,11 @@ compact Schema v2.0 `quant_scout` artifact.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from io import StringIO
 import json
 import math
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from urllib.request import Request, urlopen
 
 import numpy as np
 import pandas as pd
@@ -203,35 +205,61 @@ _FALLBACK_UNIVERSE: Tuple[str, ...] = (
 )
 
 
+# Wikipedia refuses Python's default client name with HTTP 403.
+_PAGE_USER_AGENT = "gem-dashboard/1.0"
+# The built-in list alone has about 90 names; the S&P 500 table brings the total above 500.
+MIN_FULL_UNIVERSE = 400
+# Each group is one index: the first source that loads is used, the rest are backups.
+_COMPANY_LIST_SOURCES: Tuple[Tuple[str, ...], ...] = (
+    (
+        "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+        "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv",
+    ),
+    # Without a company table since late 2026; read again if one returns.
+    ("https://en.wikipedia.org/wiki/Nasdaq-100",),
+)
+
+
+def _fetch_page(url: str) -> str:
+    with urlopen(Request(url, headers={"User-Agent": _PAGE_USER_AGENT}), timeout=20) as response:
+        return response.read().decode("utf-8", errors="replace")
+
+
+def _constituent_table(url: str) -> Tuple[pd.DataFrame, str]:
+    """The first sizeable table with a ticker column, wherever it sits on the page (or the CSV itself)."""
+    text = _fetch_page(url)
+    tables = [pd.read_csv(StringIO(text))] if url.endswith(".csv") else pd.read_html(StringIO(text))
+    for df in tables:
+        sym_col = next((c for c in ("Symbol", "Ticker") if c in df.columns), None)
+        if sym_col is not None and len(df) >= 50:
+            return df, sym_col
+    raise ValueError("no company table found")
+
+
 def fetch_public_universe_with_sectors(max_tickers: int = 550) -> Tuple[List[str], Dict[str, str]]:
-    """Fetch public S&P 500 + Nasdaq-100 constituents and GICS sector tags using pandas read_html."""
+    """Fetch public S&P 500 + Nasdaq-100 constituents and GICS sector tags, with a backup S&P 500 source."""
     collected: List[str] = list(_FALLBACK_UNIVERSE)
     sector_map: Dict[str, str] = dict(_FALLBACK_SECTOR_MAP)
-    urls = (
-        ("https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", 0, ("Symbol", "Ticker")),
-        ("https://en.wikipedia.org/wiki/Nasdaq-100", 4, ("Ticker", "Symbol")),
-    )
-    for url, table_idx, col_names in urls:
-        try:
-            tables = pd.read_html(url)
-            if len(tables) > table_idx:
-                df = tables[table_idx]
-                sym_col = next((c for c in col_names if c in df.columns), None)
-                if sym_col is not None:
-                    sec_col = next((c for c in ("GICS Sector", "Sector", "Industry") if c in df.columns), None)
-                    sub_col = next((c for c in ("GICS Sub-Industry", "Sub-Industry", "Subsector") if c in df.columns), None)
-                    for _, row in df.iterrows():
-                        sym = str(row.get(sym_col) or "").strip().upper().replace(".", "-")
-                        if not sym or len(sym) > 10 or sym == "NAN":
-                            continue
-                        collected.append(sym)
-                        if sec_col is not None and sym not in sector_map:
-                            raw_sec = str(row.get(sec_col) or "").strip()
-                            raw_sub = str(row.get(sub_col) or "").strip() if sub_col is not None else ""
-                            if raw_sec and raw_sec.lower() != "nan":
-                                sector_map[sym] = normalize_sector_name(raw_sec, raw_sub, sym)
-        except Exception:
-            continue
+    for sources in _COMPANY_LIST_SOURCES:
+        for url in sources:
+            try:
+                df, sym_col = _constituent_table(url)
+            except Exception as exc:
+                print(f"[quant_scout] Company list not loaded from {url}: {type(exc).__name__}: {str(exc)[:120]}")
+                continue
+            sec_col = next((c for c in ("GICS Sector", "Sector", "Industry") if c in df.columns), None)
+            sub_col = next((c for c in ("GICS Sub-Industry", "Sub-Industry", "Subsector") if c in df.columns), None)
+            for _, row in df.iterrows():
+                sym = str(row.get(sym_col) or "").strip().upper().replace(".", "-")
+                if not sym or len(sym) > 10 or sym == "NAN":
+                    continue
+                collected.append(sym)
+                if sec_col is not None and sym not in sector_map:
+                    raw_sec = str(row.get(sec_col) or "").strip()
+                    raw_sub = str(row.get(sub_col) or "").strip() if sub_col is not None else ""
+                    if raw_sec and raw_sec.lower() != "nan":
+                        sector_map[sym] = normalize_sector_name(raw_sec, raw_sub, sym)
+            break
 
     seen = set()
     unique: List[str] = []
@@ -552,6 +580,7 @@ def run_quant_scout_job(
 
     custom_tickers = options.get("tickers")
     sector_map: Dict[str, str] = dict(_FALLBACK_SECTOR_MAP)
+    universe_complete: Optional[bool] = None
     if isinstance(custom_tickers, list) and custom_tickers:
         universe = [
             str(t).strip().upper()
@@ -560,6 +589,7 @@ def run_quant_scout_job(
         ]
     else:
         universe, sector_map = fetch_public_universe_with_sectors(max_tickers=550)
+        universe_complete = len(universe) >= MIN_FULL_UNIVERSE
         if clean_sectors:
             targeted = [s for s in universe if _sector_matches_filter(infer_sector_for_ticker(s, sector_map), clean_sectors)]
             if targeted:
@@ -578,7 +608,7 @@ def run_quant_scout_job(
     market_history = histories.get(MARKET_TICKER)
     if add_market:  # benchmark only: keep it out of the screened universe
         histories = {sym: df for sym, df in histories.items() if sym != MARKET_TICKER}
-    return score_universe_histories(
+    payload = score_universe_histories(
         histories,
         weights,
         top_n=top_n,
@@ -587,6 +617,9 @@ def run_quant_scout_job(
         max_rsi=max_rsi,
         market_history=market_history,
     )
+    if universe_complete is not None:
+        payload["universe_complete"] = universe_complete
+    return payload
 
 
 if __name__ == "__main__":

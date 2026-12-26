@@ -658,10 +658,15 @@ def validate_vol_surface_artifact(payload: Any) -> Dict[str, Any]:
 
 def validate_quant_scout_artifact(payload: Any) -> Dict[str, Any]:
     """Fail-closed validation for Schema v2.0 broad 500+ ticker quantitative scout candidates."""
-    out = _validate_v2_envelope(payload, frozenset({"universe_size", "candidates"}))
+    out = _validate_v2_envelope(payload, frozenset({"universe_size", "universe_complete", "candidates"}))
     if not _is_valid_int(payload.get("universe_size"), 1, 5000):
         raise ValueError("quant_scout.universe_size must be an integer in [1, 5000].")
     out["universe_size"] = int(payload["universe_size"])
+    complete = payload.get("universe_complete")
+    if complete is not None:
+        if not isinstance(complete, bool):
+            raise ValueError("quant_scout.universe_complete must be a boolean.")
+        out["universe_complete"] = complete
 
     raw_cands = payload.get("candidates")
     if not isinstance(raw_cands, list) or len(raw_cands) > 100:

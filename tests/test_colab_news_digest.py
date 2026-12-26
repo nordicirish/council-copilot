@@ -113,6 +113,37 @@ def _valid_artifact(n=3):
             "tickers": tickers}
 
 
+class TestCompanyList(unittest.TestCase):
+    CSV = "Symbol,Security\n" + "".join(f"ZQ{i},Co {i}\n" for i in range(450))
+    HTML = ("<table><tr><th>Year</th></tr><tr><td>2026</td></tr></table><table><tr><th>Symbol</th></tr>"
+            + "".join(f"<tr><td>ZQ{i}</td></tr>" for i in range(450)) + "</table>")
+
+    def test_full_list_is_read_with_a_named_client(self):
+        with patch.object(ndw, "urlopen") as opened:
+            opened.return_value.__enter__.return_value.read.return_value = self.HTML.encode()
+            universe = ndw.fetch_public_universe()
+        self.assertIn("ZQ449", universe)
+        # The default Python client name is refused with HTTP 403.
+        self.assertNotIn("python", opened.call_args[0][0].get_header("User-agent").lower())
+
+    def test_backup_list_is_used_when_wikipedia_refuses(self):
+        def page(url):
+            if "wikipedia" in url:
+                raise OSError("HTTP Error 403")
+            return self.CSV
+
+        with patch.object(ndw, "_fetch_page", side_effect=page):
+            self.assertIn("ZQ449", ndw.fetch_public_universe())
+
+    def test_notes_say_when_only_the_built_in_list_was_used(self):
+        note = "full company list could not be loaded"
+        inputs = _inputs(n_universe=550)
+        with patch.object(ndw, "_fetch_page", side_effect=OSError("HTTP Error 403")):
+            out = _run(inputs=inputs, universe_fetcher=ndw.fetch_public_universe, llm_digester=_FakeDigester())
+        self.assertIn(note, colab_calibration.validate_news_digest_artifact(out)["notes"])
+        self.assertNotIn(note, _run(inputs=inputs, llm_digester=_FakeDigester())["notes"])
+
+
 class TestPipeline(unittest.TestCase):
     def test_stage_a_and_b_end_to_end(self):
         dig = _FakeDigester()

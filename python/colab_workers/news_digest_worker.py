@@ -25,12 +25,14 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from io import StringIO
 import json
 import math
 import os
 import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from urllib.request import Request, urlopen
 
 JSON_START_MARKER = "<<<GEM_COLAB_JSON_START>>>"
 JSON_END_MARKER = "<<<GEM_COLAB_JSON_END>>>"
@@ -137,27 +139,49 @@ def parse_job_inputs(job_inputs: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def fetch_public_universe(max_tickers: int = DEFAULT_UNIVERSE_SIZE) -> List[str]:
-    """Public S&P 500 + Nasdaq-100 constituents (Wikipedia tables) with an offline fallback list."""
-    collected: List[str] = list(_FALLBACK_UNIVERSE)
-    try:
-        import pandas as pd
+# Wikipedia refuses Python's default client name with HTTP 403.
+_PAGE_USER_AGENT = "gem-dashboard/1.0"
+# The built-in list alone has about 90 names; the S&P 500 table brings the total above 500.
+MIN_FULL_UNIVERSE = 400
+# Each group is one index: the first source that loads is used, the rest are backups.
+_COMPANY_LIST_SOURCES: Tuple[Tuple[str, ...], ...] = (
+    (
+        "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+        "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv",
+    ),
+    # Without a company table since late 2026; read again if one returns.
+    ("https://en.wikipedia.org/wiki/Nasdaq-100",),
+)
 
-        for url, idx, cols in (
-            ("https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", 0, ("Symbol", "Ticker")),
-            ("https://en.wikipedia.org/wiki/Nasdaq-100", 4, ("Ticker", "Symbol")),
-        ):
+
+def _fetch_page(url: str) -> str:
+    with urlopen(Request(url, headers={"User-Agent": _PAGE_USER_AGENT}), timeout=20) as response:
+        return response.read().decode("utf-8", errors="replace")
+
+
+def _constituent_symbols(url: str) -> List[str]:
+    """Tickers from the first sizeable table with a ticker column (or from the CSV itself)."""
+    import pandas as pd
+
+    text = _fetch_page(url)
+    tables = [pd.read_csv(StringIO(text))] if url.endswith(".csv") else pd.read_html(StringIO(text))
+    for df in tables:
+        col = next((c for c in ("Symbol", "Ticker") if c in df.columns), None)
+        if col is not None and len(df) >= 50:
+            return [str(v).strip().upper().replace(".", "-") for v in df[col].tolist()]
+    raise ValueError("no company table found")
+
+
+def fetch_public_universe(max_tickers: int = DEFAULT_UNIVERSE_SIZE) -> List[str]:
+    """Public S&P 500 + Nasdaq-100 constituents, with a backup S&P 500 source and an offline fallback list."""
+    collected: List[str] = list(_FALLBACK_UNIVERSE)
+    for sources in _COMPANY_LIST_SOURCES:
+        for url in sources:
             try:
-                tables = pd.read_html(url)
-                if len(tables) > idx:
-                    df = tables[idx]
-                    col = next((c for c in cols if c in df.columns), None)
-                    if col is not None:
-                        collected.extend(str(v).strip().upper().replace(".", "-") for v in df[col].tolist())
-            except Exception:
-                continue
-    except Exception:
-        pass
+                collected.extend(_constituent_symbols(url))
+                break
+            except Exception as exc:
+                print(f"[news_digest] Company list not loaded from {url}: {type(exc).__name__}: {str(exc)[:120]}")
     out: List[str] = []
     for sym in collected:
         if sym and sym != "NAN" and _TICKER_RE.match(sym) and sym not in out:
@@ -545,6 +569,10 @@ def run_news_digest_job(
         universe += [s for s in extra if s not in universe]
     universe = universe[: max(params["universe_size"], len(params["priority"]))]
 
+    list_note = ""
+    if len(universe) < min(MIN_FULL_UNIVERSE, params["universe_size"]):
+        list_note = "; the full company list could not be loaded"
+
     headlines = fetch_universe_headlines(
         universe, fetcher=headline_fetcher or _yf_headline_fetcher,
         lookback_hours=params["lookback_hours"], now=now, deadline=job_deadline,
@@ -632,7 +660,7 @@ def run_news_digest_job(
         "generated_at_utc": _utc_iso(now),
         "source": "google_colab_mcp",
         "notes": (f"News digest: {len(universe)} ticker(s) scanned, {len(tickers_out)} with headlines, "
-                  f"{len(reviewed)} LLM-summarised{llm_note}.")[:500],
+                  f"{len(reviewed)} LLM-summarised{llm_note}{list_note}.")[:500],
         "model_used": model_used[:120],
         "universe_size": max(1, len(universe)),
         "lookback_hours": params["lookback_hours"],
