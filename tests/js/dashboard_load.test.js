@@ -1909,7 +1909,12 @@ async function main() {
         const ucText = box.textContent;
         assert(ucText.includes('AMD') && ucText.includes('AMD slips on downgrade'), 'watchlist name with Stage-A fallback text missing');
         assert(box.querySelector('.digest-sent-pill.neg'), 'negative sentiment pill missing');
-        assert(!ucText.includes('SMCI'), 'non-held, non-watchlist names stay out of Today');
+        const ucOrder = [...box.querySelectorAll('.uc-group, .uc-sym')].map((el) => el.textContent);
+        assert(ucOrder.indexOf('AMD') > ucOrder.indexOf('Your holdings and watchlist'), `own stocks need their group: ${ucOrder}`);
+        assert(ucOrder.indexOf('SMCI') > ucOrder.indexOf('Rest of the market') && ucOrder.indexOf('SMCI') > ucOrder.indexOf('AMD'),
+            `other stocks come after your own: ${ucOrder}`);
+        assert(!box.querySelector('img'), 'summaries must be escaped');
+        assert(window.document.getElementById('universe-catalysts-more').hidden, 'no Show all button when everything fits');
 
         const meta = window.document.getElementById('colab-news-digest-meta');
         assert(meta && meta.textContent.includes('gemma-4-26b'), `digest model missing: ${meta && meta.textContent}`);
@@ -1918,6 +1923,26 @@ async function main() {
         const post = colabJobPosts.find((p) => p.path === '/api/colab/jobs/news_digest');
         assert(post, 'Run News & Earnings Digest should POST /api/colab/jobs/news_digest');
     });
+    const digestTickers = API['/api/colab/artifacts/news_digest'].data.tickers;
+    const digestSaved = { ...digestTickers };
+    ['ZQA', 'ZQB', 'ZQC', 'ZQD'].forEach((sym, i) => {
+        digestTickers[sym] = { finbert_sentiment: 0.1, headline_count: 1, top_headline: `${sym} news`, one_line_summary: `${sym} summary`, sentiment_score: 0.9 - i / 100, catalyst_type: 'none', earnings_call_tone: 'n/a', llm_reviewed: true };
+    });
+    digestTickers.ZQE = { finbert_sentiment: 0.99, headline_count: 1, top_headline: 'Unreviewed headline' };
+    await window.fetchNewsDigest();
+    check('News summaries on Today: Show all reveals every summary and folds back', () => {
+        const btn = window.document.getElementById('universe-catalysts-more');
+        const text = () => window.document.getElementById('universe-catalysts-list').textContent;
+        assert(!btn.hidden && /^Show all \d+$/.test(btn.textContent), `unexpected button: ${btn.textContent}`);
+        assert(text().includes('ZQC summary') && !text().includes('ZQD summary'), 'only the strongest three show at first');
+        btn.click();
+        assert(text().includes('ZQD summary') && btn.getAttribute('aria-expanded') === 'true', 'Show all should reveal the rest');
+        assert(!text().includes('Unreviewed headline'), 'other stocks without a written summary stay out');
+        btn.click();
+        assert(!text().includes('ZQD summary'), 'Show fewer should fold the list');
+    });
+    Object.keys(digestTickers).forEach((sym) => { if (!(sym in digestSaved)) delete digestTickers[sym]; });
+    await window.fetchNewsDigest();
     check('Stage M3: SEC NLP risk badge escapes snippets and L4 7B LLM toggle sends use_llm option', () => {
         assert.strictEqual(secUseLlmDefaultChecked, true, '#colab-sec-use-llm-toggle should be checked by default');
         const nlpBadge = window.document.querySelector('.sec-nlp-badge.risk-high');

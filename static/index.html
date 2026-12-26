@@ -7,7 +7,7 @@
     <title>Gemini Gem Stock Market Council Dashboard</title>
     <meta name="description" content="Gemini Gem Stock Market Council — Real-time market intelligence dashboard">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=19.51">
+    <link rel="stylesheet" href="styles.css?v=19.52">
     <link rel="stylesheet" href="modern_ui.css?v=18.74">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -352,10 +352,12 @@
             </div>
             <div id="universe-catalysts" class="universe-catalysts" hidden>
                 <div class="uc-header">
-                    <span class="uc-title" title="From the cloud News &amp; Earnings Digest (read-only)">📰 Universe Catalysts &amp; Earnings Tone</span>
+                    <span class="uc-title" title="From the cloud News &amp; Earnings Digest (read-only)">📰 News summaries</span>
                     <span id="universe-catalysts-meta" class="uc-meta"></span>
                 </div>
                 <div id="universe-catalysts-list" class="uc-list"></div>
+                <button type="button" id="universe-catalysts-more" class="brief-toggle-btn uc-more" aria-expanded="false"
+                    aria-controls="universe-catalysts-list" hidden>Show all</button>
             </div>
         </section>
         </div>
@@ -1447,7 +1449,7 @@
     <script src="watchlist_scout.js?v=19.76"></script>
     <script src="macro_analytics.js?v=19.76"></script>
     <script src="action_brief.js?v=19.77"></script>
-    <script src="research_digest.js?v=19.80"></script>
+    <script src="research_digest.js?v=19.81"></script>
     <script src="market_table.js?v=19.80"></script>
     <script src="app.js?v=19.78"></script>
     <script src="sector_rotation.js?v=19.75"></script>

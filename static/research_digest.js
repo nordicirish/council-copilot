@@ -1,5 +1,5 @@
 // Colab News & Earnings Digest, Stock Finder & Cloud Research View: single owner of the
-// News & Earnings Digest (Stock Finder digest lines, Today's Universe Catalysts, Research meta),
+// News & Earnings Digest (Stock Finder digest lines, Today's News summaries, Research meta),
 // Quant Scout Stock Finder table/filters/promotion, Cloud Research (Colab MCP) status/progress
 // banner/auto-schedule, GPU Research artifact cards (Walk-Forward, Regime HMM, Tail Risk),
 // and Colab job launchers.
@@ -148,6 +148,10 @@ function renderNewsDigestMeta(status) {
     el.className = `colab-digest-meta ${fr.stale ? 'is-stale' : 'is-fresh'}`;
 }
 
+const TODAY_OWN_NEWS_ROWS = 6;
+const TODAY_MARKET_NEWS_ROWS = 3;
+let _showAllNews = false;
+
 function renderUniverseCatalysts() {
     const box = document.getElementById('universe-catalysts');
     const list = document.getElementById('universe-catalysts-list');
@@ -161,24 +165,37 @@ function renderUniverseCatalysts() {
     const _wlSet = (typeof _currentWatchlistSet !== 'undefined' && _currentWatchlistSet instanceof Set) ? _currentWatchlistSet : null;
     const focus = new Set([...held, ...(_wlSet || [])]);
     const sentOf = (e) => Number(e.sentiment_score != null ? e.sentiment_score : e.finbert_sentiment) || 0;
-    const rows = [...focus]
-        .filter((sym) => tickers[sym] && (tickers[sym].one_line_summary || tickers[sym].top_headline))
+    const ranked = (syms) => syms
         .map((sym) => ({ sym, e: tickers[sym], s: sentOf(tickers[sym]) }))
-        .sort((a, b) => (Number(held.has(b.sym)) - Number(held.has(a.sym))) || (Math.abs(b.s) - Math.abs(a.s)) || a.sym.localeCompare(b.sym))
-        .slice(0, 6);
-    if (!rows.length) { box.hidden = true; return; }
+        .sort((a, b) => (Number(held.has(b.sym)) - Number(held.has(a.sym))) || (Math.abs(b.s) - Math.abs(a.s)) || a.sym.localeCompare(b.sym));
+    const own = ranked([...focus].filter((sym) => tickers[sym] && (tickers[sym].one_line_summary || tickers[sym].top_headline)));
+    // Other stocks need a summary written by the AI model; a bare headline score is too weak to feature.
+    const market = ranked(Object.keys(tickers).filter((sym) => !focus.has(sym) && tickers[sym].llm_reviewed && tickers[sym].one_line_summary));
+    const total = own.length + market.length;
+    if (!total) { box.hidden = true; return; }
     box.hidden = false;
     if (meta) {
         const gen = _lastNewsDigest.generated_at_utc ? String(_lastNewsDigest.generated_at_utc).replace('T', ' ').replace('Z', ' UTC') : '';
         const fbTxt = _newsDigestIsFallback(_lastNewsDigest) ? 'Lexicon/FinBERT fallback — no LLM · ' : '';
         meta.textContent = `${_lastNewsDigest._stale ? 'Stale · ' : ''}${fbTxt}${gen}`;
     }
-    list.innerHTML = rows.map(({ sym, e }) => {
+    const rowHtml = ({ sym, e }) => {
         const cat = Object.prototype.hasOwnProperty.call(NEWS_CATALYST_LABELS, e.catalyst_type) ? NEWS_CATALYST_LABELS[e.catalyst_type] : '';
         const tone = e.earnings_call_tone && e.earnings_call_tone !== 'n/a' ? `Earnings tone: ${_rdEscHtml(e.earnings_call_tone)}` : '';
         const tags = [cat, tone].filter(Boolean).join(' · ');
         return `<div class="uc-row"><strong class="uc-sym">${_rdEscHtml(sym)}</strong>${_sentimentPillHtml(e.sentiment_score != null ? e.sentiment_score : e.finbert_sentiment)}<span class="uc-text">${_rdEscHtml(e.one_line_summary || e.top_headline)}${tags ? ` <em class="uc-tags">${tags}</em>` : ''}</span></div>`;
-    }).join('');
+    };
+    const group = (title, rows, limit) => (rows.length
+        ? `<h4 class="uc-group">${title}</h4>${rows.slice(0, _showAllNews ? rows.length : limit).map(rowHtml).join('')}` : '');
+    list.innerHTML = group('Your holdings and watchlist', own, TODAY_OWN_NEWS_ROWS)
+        + group('Rest of the market', market, TODAY_MARKET_NEWS_ROWS);
+    const moreBtn = document.getElementById('universe-catalysts-more');
+    if (moreBtn) {
+        moreBtn.hidden = own.length <= TODAY_OWN_NEWS_ROWS && market.length <= TODAY_MARKET_NEWS_ROWS;
+        moreBtn.textContent = _showAllNews ? 'Show fewer' : `Show all ${total}`;
+        moreBtn.setAttribute('aria-expanded', String(_showAllNews));
+        moreBtn.onclick = () => { _showAllNews = !_showAllNews; renderUniverseCatalysts(); };
+    }
 }
 window.renderUniverseCatalysts = renderUniverseCatalysts;
 
