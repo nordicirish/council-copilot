@@ -16,7 +16,7 @@
  * Options:
  *   --out <file>     PNG to write (default .agents/state/screenshots/demo-ai-council.png, gitignored)
  *   --guide          write all user guide images to docs/images/ (ignores the options below)
- *   --view <name>    council (default), today, metric-guide, pro, portfolio, ticket, alerts or opportunities
+ *   --view <name>    council (default), today, metric-guide, pro, portfolio, ticket, alerts, opportunities or research
  *   --scale <n>      device pixel ratio, 1 or 2 (default 2 → 2880x1800 for a 1440x900 viewport)
  *   --width/--height viewport size in CSS px (default 1440x900)
  *
@@ -53,14 +53,16 @@ const BROWSER_CANDIDATES = {
     linux: ['/usr/bin/microsoft-edge', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'],
 };
 
-const VIEWS = ['council', 'today', 'metric-guide', 'pro', 'portfolio', 'ticket', 'alerts', 'opportunities'];
+const VIEWS = ['council', 'today', 'metric-guide', 'pro', 'portfolio', 'ticket', 'alerts', 'opportunities', 'research'];
 const GUIDE_SHOTS = [
     { file: 'ui-today.png', view: 'today', height: 1180 },
     { file: 'ui-metric-guide.png', view: 'metric-guide' },
     { file: 'ui-table-pro.png', view: 'pro' },
     { file: 'ui-portfolio.png', view: 'portfolio', height: 1500 },
     { file: 'ui-execution-ticket.png', view: 'ticket' },
+    { file: 'ui-opportunities.png', view: 'opportunities', height: 2320 },
     { file: 'ui-alerts.png', view: 'alerts' },
+    { file: 'ui-research.png', view: 'research', height: 1370 },
     { file: 'ui-ai-council-docked.png', view: 'council' },
     { file: 'ui-mobile-today.png', view: 'today', width: 390, height: 844 },
 ].map((s) => ({ width: 1440, height: 900, scale: 1, ...s, out: path.join(REPO_ROOT, 'docs', 'images', s.file) }));
@@ -150,8 +152,25 @@ function buildDemoApi() {
         pead_score: 0, adv_usd_m: 400, vol_regime: 'NORMAL', cluster_label: 'LOW_CORR', rationale: `3m RS +${rs3m}%, RSI ${rsi}, corr +${corr}`,
     });
     const scoutIdeas = [idea('LLY', 'Healthcare', 74, 7.4, 18.2, 59, 0.12, 0.62, -3.1, 41), idea('CAT', 'Industrials', 69, 6.1, 15.5, 60, 0.21, 1.08, -1.4, 55), idea('COST', 'Consumer Staples', 63, 4.8, 11.9, 57, 0.15, 0.71, -5.8, 22)];
-    const semis = { sector: 'Semiconductors', short_label: 'Semis', etf: 'SMH', phase: 'LEADING', strength_score: 42, flow_score: 42, flow_scaled: 42, momentum_scaled: 18, rrg_quadrant: 'LEADING', rs_5d_pct: '1.40', available: true };
-    const software = { sector: 'Software', short_label: 'Software', etf: 'IGV', phase: 'WEAKENING', strength_score: 25, flow_score: -25, flow_scaled: -25, momentum_scaled: -14, rrg_quadrant: 'LAGGING', rs_5d_pct: '-0.90', available: true };
+    // One sector ETF: flow and momentum are on the board's −100..+100 scale; the 10-day trail is a clockwise turn into them.
+    const sector = (etf, name, short, phase, flow, momentum, rs5, rs20, rvol, extra = {}) => {
+        const at = (daysAgo) => {
+            const angle = (daysAgo * 9 * Math.PI) / 180;
+            const size = 1 - daysAgo * 0.03;
+            return [(flow * Math.cos(angle) - momentum * Math.sin(angle)) * size, (flow * Math.sin(angle) + momentum * Math.cos(angle)) * size];
+        };
+        const trail = Array.from({ length: 11 }, (_, k) => at(10 - k));
+        const up = momentum >= 0;
+        return {
+            etf, sector: name, short_label: short, phase, strength_score: Math.abs(flow), flow_score: flow, flow_scaled: flow, momentum_scaled: momentum,
+            flow_scaled_history: trail.map((p) => Math.round(p[0])), rrg_tail: trail.map((p) => p.map((v) => +(100 + (v * 3) / 100).toFixed(2))),
+            rs_ratio: (100 + (flow * 3) / 100).toFixed(2), rs_momentum: (100 + (momentum * 3) / 100).toFixed(2),
+            rrg_quadrant: flow >= 0 ? (up ? 'LEADING' : 'WEAKENING') : (up ? 'IMPROVING' : 'LAGGING'),
+            rs_5d_pct: rs5, rs_20d_pct: rs20, rvol_5d: rvol, held_tickers: [], watchlist_tickers: [], is_thematic: false, available: true, ...extra,
+        };
+    };
+    const semis = sector('SMH', 'Semiconductors', 'Semis', 'LEADING', 42, 18, '1.40', '3.10', '1.28', { is_thematic: true, held_tickers: ['NVDA', 'AMD'] });
+    const software = sector('IGV', 'AI & Data', 'AI & Data', 'LAGGING', -25, -14, '-0.90', '-1.70', '1.06', { is_thematic: true, held_tickers: ['PLTR'], watchlist_tickers: ['MSFT'] });
     const ladderTier = (tier, label, pct, sharesToSell, limit) => ({
         tier, label, tranche_pct: pct, sell_shares: sharesToSell, limit_usd: limit,
         est_proceeds_usd: +(sharesToSell * limit).toFixed(2), est_proceeds_eur: +((sharesToSell * limit) / RATE).toFixed(2),
@@ -250,6 +269,8 @@ function buildDemoApi() {
         },
         '/api/analytics/backtest': {
             total_logged: 42, evaluated_count: 18, hit_rate_pct: 66.7, avg_ret_5d_pct: 1.85,
+            avg_directional_vs_spy_5d_pct: 1.12, avg_net_directional_ret_5d_pct: 0.94, pending_count: 6,
+            statistical_summary: { effective_independent_count: 7, overlapping_window_clusters: 7 },
         },
         '/api/trades': {
             status: 'success',
@@ -279,11 +300,22 @@ function buildDemoApi() {
         '/api/analytics/sector_rotation': {
             available: true, state: 'CALM', as_of_date: '2026-12-08', gics_available: 11, gics_total: 11,
             rotation_index: 34, rotation_index_prev_5d: 30, rotation_index_delta_5d: 4, intensity_label: 'MODERATE', macro_tilt: 'NEUTRAL',
+            spread_5d_pct: '2.30', defensive_tilt_5d_pct: '-0.10', benchmark: { symbol: 'SPY', price: '718.68', ret_1d_pct: '-0.50', ret_5d_pct: '0.40', ret_20d_pct: '1.90', as_of_date: '2026-12-08' },
             sectors: [
-                semis,
-                { ...semis, sector: 'Healthcare', short_label: 'Healthcare', etf: 'XLV', phase: 'ROTATING_IN', strength_score: 38, flow_score: 38, flow_scaled: 38, momentum_scaled: 22, rrg_quadrant: 'IMPROVING', rs_5d_pct: '1.10' },
-                { ...semis, sector: 'Industrials', short_label: 'Industrials', etf: 'XLI', phase: 'NEUTRAL', strength_score: 12, flow_score: 12, flow_scaled: 12, momentum_scaled: 4, rrg_quadrant: 'LEADING', rs_5d_pct: '0.30' },
-                { ...semis, sector: 'Consumer Staples', short_label: 'Staples', etf: 'XLP', phase: 'ROTATING_OUT', strength_score: 21, flow_score: -21, flow_scaled: -21, momentum_scaled: -9, rrg_quadrant: 'LAGGING', rs_5d_pct: '-0.60' },
+                semis, software,
+                sector('XLK', 'Technology', 'Tech', 'LEADING', 26, -12, '0.50', '1.80', '1.04'),
+                sector('XLC', 'Communication Services', 'Comm Svcs', 'NEUTRAL', 8, -30, '-0.10', '0.70', '0.97', { watchlist_tickers: ['META'] }),
+                sector('XLY', 'Consumer Discretionary', 'Cons Disc', 'ROTATING_IN', -16, 34, '0.80', '-0.40', '1.12', { watchlist_tickers: ['TSLA', 'AMZN'] }),
+                sector('XLF', 'Financials', 'Financials', 'LEADING', 31, 40, '0.70', '1.20', '1.09', { watchlist_tickers: ['JPM', 'V'] }),
+                sector('XLI', 'Industrials', 'Industrials', 'NEUTRAL', 12, 4, '0.30', '0.50', '0.98'),
+                sector('XLE', 'Energy', 'Energy', 'LAGGING', -48, -26, '-1.30', '-2.60', '1.15'),
+                sector('XLB', 'Materials', 'Materials', 'LAGGING', -34, 12, '-0.40', '-1.10', '0.93'),
+                sector('XLV', 'Healthcare', 'Healthcare', 'ROTATING_IN', 38, 22, '1.10', '-0.30', '1.24'),
+                sector('XLP', 'Consumer Staples', 'Staples', 'ROTATING_OUT', -21, -39, '-0.60', '0.40', '1.02'),
+                sector('XLU', 'Utilities', 'Utilities', 'ROTATING_OUT', 17, -44, '-0.70', '0.90', '1.07'),
+                sector('XLRE', 'Real Estate', 'Real Estate', 'LAGGING', -9, -20, '-0.50', '-0.80', '0.91'),
+                sector('XBI', 'Biotech', 'Biotech', 'ROTATING_IN', -30, 46, '1.00', '-0.90', '1.31', { is_thematic: true }),
+                sector('ITA', 'Aerospace & Defense', 'Defense', 'LEADING', 55, -8, '0.90', '2.70', '1.11', { is_thematic: true }),
             ],
             early_inflows: [], early_outflows: [], held_outflow_warnings: [], held_inflow_tailwinds: [], watchlist_inflow_leaders: [],
             ticker_sectors: { NVDA: semis, AMD: semis, PLTR: software },
@@ -324,6 +356,10 @@ function buildDemoApi() {
         '/api/colab/status': {
             transport: { mode: 'cli', ready: true },
             artifacts: {
+                vol_surface: { loaded: true, item_count: 9, freshness: { fresh: true, stale: false, age_hours: 0.4, ttl_hours: 24 } },
+                sec_nlp: { loaded: true, item_count: 9, freshness: { fresh: true, stale: false, age_hours: 2.0, ttl_hours: 24 } },
+                tail_risk: { loaded: true, item_count: 3, freshness: { fresh: true, stale: false, age_hours: 2.0, ttl_hours: 24 } },
+                regime_hmm: { loaded: true, item_count: 4, freshness: { fresh: true, stale: false, age_hours: 2.0, ttl_hours: 24 } },
                 quant_scout: { loaded: true, item_count: scoutIdeas.length, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 48 } },
                 news_digest: { loaded: true, item_count: Object.keys(newsSummaries).length, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 24 } },
             },
@@ -332,6 +368,27 @@ function buildDemoApi() {
         '/api/colab/artifacts/quant_scout': {
             artifact_type: 'quant_scout', loaded: true, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 48 },
             data: { schema_version: '2.0', universe_size: 520, candidates: scoutIdeas },
+        },
+        '/api/colab/artifacts/regime_hmm': {
+            artifact_type: 'regime_hmm', loaded: true,
+            data: {
+                sessions_used: 500, device_used: 'cuda:Tesla T4', current_state: 'ROTATION_CHOP',
+                state_probs: { CALM_TREND: 0.18, ROTATION_CHOP: 0.58, HIGH_VOL_STRESS: 0.18, CRISIS_CONTAGION: 0.06 },
+                p_stress_or_crisis_5d_pct: 24.0, p_regime_shift_5d_pct: 31.0, avg_corr_20d: 0.41, corr_zscore: 0.6,
+                correlation_spike_warning: false, stress_early_warning: false,
+            },
+        },
+        '/api/colab/artifacts/tail_risk': {
+            artifact_type: 'tail_risk', loaded: true,
+            data: {
+                n_paths: 100000, sessions_used: 500, device_used: 'cuda:Tesla T4', weight_basis: 'MARKET_VALUE',
+                portfolio: { effective_df: 4.8, cvar_95_1d_pct: -5.6, cvar_95_5d_pct: -12.1, cvar_99_5d_pct: -17.4, stress_vix30_cvar_99_5d_pct: -24.8 },
+                tickers: {
+                    NVDA: { weight_pct: 44.4, marginal_cvar_95_5d_pct: -5.6, trim_15_cvar99_reduction_pct: 6.2, gap_through_2pct_stop_prob_pct: 9.4, gap_through_5pct_stop_prob_pct: 2.1 },
+                    PLTR: { weight_pct: 38.7, marginal_cvar_95_5d_pct: -4.6, trim_15_cvar99_reduction_pct: 5.1, gap_through_2pct_stop_prob_pct: 11.8, gap_through_5pct_stop_prob_pct: 3.4 },
+                    AMD: { weight_pct: 16.8, marginal_cvar_95_5d_pct: -1.9, trim_15_cvar99_reduction_pct: 2.0, gap_through_2pct_stop_prob_pct: 10.2, gap_through_5pct_stop_prob_pct: 2.6 },
+                },
+            },
         },
         '/api/colab/artifacts/news_digest': {
             artifact_type: 'news_digest', loaded: true, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 24 },
@@ -415,6 +472,7 @@ function prepareExpression(view) {
         ticket: `await window.openExecutionPlanModal('NVDA');`,
         alerts: `window.setWorkspaceView('alerts');`,
         opportunities: `window.setWorkspaceView('opportunities');`,
+        research: `window.setWorkspaceView('research'); document.getElementById('colab-run-controls').open = true;`,
         council: `
             const ui = window.chatUI;
             if (!ui) return 'chatUI not found';

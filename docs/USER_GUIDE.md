@@ -137,6 +137,8 @@ The Stock Finder is at the top of the view, with the sector rotation board below
 1. **Stock Finder (500+):** screens 500+ individual stocks (no indices, VIX products or macro ETFs) for strong momentum and low correlation to what you already hold. Click **📊 Top 20+ Table** for the full ranked list with sector filter and search, and **+ Watch** to add a pick to your watchlist. Each row also shows whether its sector is gaining (**Inflow**) or losing (**Outflow**) money on the Sector rotation board; tick **Gaining sectors only** to hide the rest. **Beta**, **From high** and the volatility **Rank** mean the same as in *Where Your Risk Is* and show **—** (or no rank) until the next **Scan 500+ Stocks**. None of these change the score or the order.
 2. **Sector Themes:** choose sectors (e.g. Semiconductors, Biotech), set max RSI and max picks, then **🔭 Scout New Sectors**.
 
+![Opportunities view](images/ui-opportunities.png)
+
 ---
 
 ## 7. Alerts
@@ -172,6 +174,8 @@ Open **Cloud jobs** at the top for the job cards and offline import; results (ma
 - **Dismissing a filing risk that is out of context.** The filing scan reads keywords, so it can flag something that no longer matters (for example, shares issued for an acquisition that has already closed). Open the stock's details: under the key numbers, a high filing risk shows **✕ Dismiss**. Type a short reason (required). The badge turns grey and reads *"Filing risk 91 · dismissed"*, and it drops out of Today's filing-risk notice. The AI Council still sees the original score, plus your reason. The dismissal is tied to the SEC filings you saw: it stays in place when later scans re-read the same filings, and the badge comes back as soon as the company files something new, so you can re-check it. (Dismissals made against an older scan that didn't record filing IDs still last only for that scan.) Use **↺ Restore** to undo. Filing risk is not part of the Favorable / High Risk signal score, which uses only price and volume indicators.
 - **📰 Run News & Earnings Digest (L4)** is a separate, manual cloud job (about 10–15 minutes, uses Colab compute units). It is not part of *Refresh All Cloud Insights*. It reads headlines for 500+ stocks, then writes a short plain-English summary, a sentiment score and (where available) the tone of the earnings call for the most relevant 40–60. A status line shows how fresh it is and which model was used. Only ticker symbols are sent — never your shares, cost or cash. Results show in the **Stock Finder** notes column and in the **📰 News summaries** block on the Today page (your holdings and watchlist first, then the strongest stories elsewhere; **Show all** opens the full list), and the AI Council can read them. If Google has no L4 machine free, it switches to a smaller T4 machine and a smaller model. If no GPU model is available, or the first model download uses up the time window, it falls back to a simpler headline score instead of failing.
 - **Suggested Rule Tweaks** are read-only until you approve them. **Offline Colab Calibration (JSON)** lets you export/import results without a live connection.
+
+![Research view with Cloud jobs open](images/ui-research.png)
 
 ---
 
