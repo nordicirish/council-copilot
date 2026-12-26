@@ -113,6 +113,8 @@ MAX_PARALLEL_COUNCIL_WORKERS = 8
 SUBAGENT_CACHE_TTL_SECONDS = 240.0
 SUBAGENT_CACHE_MAX_ENTRIES = 64
 SUBAGENT_PREHYDRATE_MAX_BYTES = 16000
+# Market-wide sections the Macro Sentinel and Sentiment Engine keep when their context is trimmed.
+SUBAGENT_MARKET_SECTIONS = ("market_status", "fx", "rates_credit_stress", "sector_rotation", "qualitative_grounding")
 
 _active_council_context: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar(
     "active_council_context", default=None
@@ -196,6 +198,7 @@ def build_subagent_prehydration_json(
     sec_filings: Optional[Dict[str, Any]] = None,
     rates_credit_stress: Optional[Dict[str, Any]] = None,
     sector_rotation: Optional[Dict[str, Any]] = None,
+    qualitative_grounding: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Build a compact JSON snapshot injected into council subagents to avoid Turn-1 data fetches."""
     compact_tickers: List[Dict[str, Any]] = []
@@ -206,9 +209,13 @@ def build_subagent_prehydration_json(
             entry: Dict[str, Any] = {"ticker": t.get("ticker")}
             for field in (
                 "price",
-                "change_pct",
+                "price_validity",
+                "freshness",
+                "session_change_pct",
                 "rsi",
+                "rvol",
                 "vwap",
+                "distance_from_vwap",
                 "atr_percent",
                 "trend",
                 "signal",
@@ -234,6 +241,8 @@ def build_subagent_prehydration_json(
         snapshot["rates_credit_stress"] = rates_credit_stress
     if isinstance(sector_rotation, dict) and sector_rotation:
         snapshot["sector_rotation"] = sector_rotation
+    if isinstance(qualitative_grounding, dict) and qualitative_grounding:
+        snapshot["qualitative_grounding"] = qualitative_grounding
     if isinstance(sec_filings, dict) and sec_filings:
         snapshot["cached_sec_filings"] = sec_filings
 
@@ -3020,11 +3029,16 @@ class AgentFramework:
                                             for t in data["tickers"]
                                         ]
                                 elif name in ["Macro Sentinel", "Sentiment Engine"]:
+                                    for section in SUBAGENT_MARKET_SECTIONS:
+                                        if section in data:
+                                            sliced_data[section] = data[section]
                                     if "tickers" in data:
                                         sliced_data["tickers"] = [
                                             {
                                                 "ticker": t.get("ticker"),
                                                 "price": t.get("price"),
+                                                "freshness": t.get("freshness"),
+                                                "session_change_pct": t.get("session_change_pct"),
                                                 "rsi": t.get("rsi"),
                                                 "trend": t.get("trend"),
                                                 "signal": t.get("signal"),

@@ -33,6 +33,19 @@ def normalize_for_json(obj: Any) -> Any:
             return obj
 
 
+def _positive(value: Any) -> Any:
+    """The feed writes 0 when it has no reading; None keeps that from looking like a real level."""
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def _vwap_distance(row: Any) -> Any:
+    """Distance from VWAP, or None when unread: outside regular hours the feed reports 0 whatever the price."""
+    distance, vwap = row.get("distance_from_vwap"), _positive(row.get("vwap"))
+    if vwap is None or (distance == 0 and row.get("price") != vwap):
+        return None
+    return distance
+
+
 def assemble_slim_tickers(raw_tickers: Any) -> list[dict]:
     """
     Assembles non-authoritative market feed telemetry for DATA_PACKET injection.
@@ -60,11 +73,16 @@ def assemble_slim_tickers(raw_tickers: Any) -> list[dict]:
                     "macd_status": t.get("macd_status", "NEUTRAL"),
                     "atr_percent": t.get("atr_percent"),
                     "vwap": t.get("vwap"),
+                    "distance_from_vwap": _vwap_distance(t),
+                    "rvol": _positive(t.get("rvol")),
+                    "avg_dollar_volume_5d": _positive(t.get("avg_dollar_volume_5d")),
+                    "ma_50": _positive(t.get("ma_50")),
                     "trend": t.get("trend"),
                     "signal": t.get("signal"),
                     "score": t.get("score"),
                     "dealer_posture": t.get("dealer_posture"),
                     "net_gex_total": round(t.get("net_gex_total", 0.0), 3) if t.get("net_gex_total") is not None else 0.0,
+                    "gamma_flip_price": _positive(t.get("gamma_flip_price")),
                     "fib_forecast": t.get("fib_forecast"),
                     "note": t.get("note"),
                 })

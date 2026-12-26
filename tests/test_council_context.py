@@ -1,0 +1,164 @@
+"""The Council packet carries the same decisions, trades, alerts and news as the dashboard."""
+
+import json
+import os
+import sys
+import unittest
+from datetime import datetime, timezone
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+
+import agent_framework
+import council_context
+import main
+import prompt_budget
+import tools
+import web_server
+from chat_payload_parser import assemble_slim_tickers
+
+NOW = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+
+
+def _decision(ticker, outcome="RECOMMENDED", action="HOLD"):
+    return {"ticker": ticker, "action_proposed": action, "decision_outcome": outcome, "timestamp": "2026-12-24T15:00:00Z"}
+
+
+LOG = [_decision("AAA", action="TRIM"), _decision("SESSION", "AUTO_LOGGED")] + [_decision("BBB", "ALERT_FIRED")] * 12
+NEWS = {
+    "AAA": {
+        "headline": "AAA wins contract",
+        "summary": "Long text",
+        "sentiment_score": 0.5,
+        "processed_at": "2026-12-26T10:00:00Z",
+        "symbol": "AAA",
+    },
+    "ZZZ": {"headline": "Not in this packet"},
+}
+
+
+class TestSections(unittest.TestCase):
+    def test_fired_alerts_do_not_crowd_out_decisions(self):
+        rows = council_context.recent_decisions(LOG)
+        self.assertEqual([(r["ticker"], r["action_proposed"]) for r in rows], [("AAA", "TRIM")])
+        self.assertEqual(rows[0]["timestamp_utc"], "2026-12-24T15:00:00Z")
+
+    def test_read_decision_log_tool_skips_alerts_unless_everything_is_asked_for(self):
+        service = MagicMock()
+        service.get_decision_log.return_value = LOG
+        with patch.object(tools, "get_persistence_service", return_value=service):
+            self.assertEqual([r["ticker"] for r in json.loads(tools.read_decision_log(5))], ["AAA", "SESSION"])
+            self.assertEqual(len(json.loads(tools.read_decision_log(0))), len(LOG))
+
+    def test_trades_keep_exact_amounts_and_order(self):
+        rows = [
+            {
+                "ticker": "AAA", "side": "SELL", "shares": Decimal("1.50"), "price_usd": Decimal("10.10"),
+                "realized_pnl_eur": Decimal("0.00"), "cash_eur_after": Decimal("5"), "executed_at_utc": "2026-12-24",
+            },
+            {"ticker": "BBB", "side": "BUY", "realized_pnl_eur": None},
+        ]
+        out = council_context.recent_trades(rows)
+        self.assertEqual([r["ticker"] for r in out], ["AAA", "BBB"])
+        self.assertEqual((out[0]["shares"], out[0]["price_usd"], out[0]["realized_pnl_eur"]), ("1.50", "10.10", "0.00"))
+        self.assertNotIn("cash_eur_after", out[0])
+        self.assertNotIn("realized_pnl_eur", out[1])
+
+    def test_alerts_show_armed_rules_and_recent_events_only(self):
+        payload = {
+            "rules": [{"ticker": "AAA", "target": 5, "enabled": True}, {"ticker": "OFF", "enabled": False}],
+            "events": [
+                {"ticker": "AAA", "triggered_at_utc": "2026-12-26T01:00:00Z", "message": "x" * 500},
+                {"ticker": "NEW", "triggered_at_utc": "2026-12-26T02:00:00Z", "message": "m"},
+                {"ticker": "OLD", "triggered_at_utc": "2026-12-20T01:00:00Z"},
+                {"ticker": "BAD", "triggered_at_utc": None},
+            ],
+        }
+        out = council_context.alert_summary(payload, now=NOW)
+        self.assertEqual([r["ticker"] for r in out["armed"]], ["AAA"])
+        self.assertEqual([e["ticker"] for e in out["fired_last_48h"]], ["NEW", "AAA"])
+        self.assertLessEqual(len(out["fired_last_48h"][1]["message"]), 180)
+
+    def test_news_covers_packet_tickers_only(self):
+        out = council_context.news_grounding(NEWS, [{"ticker": "AAA"}, {"ticker": "NONE"}])
+        self.assertEqual(list(out), ["AAA"])
+        self.assertIn("summary", out["AAA"])
+        self.assertNotIn("summary", council_context.news_grounding(NEWS, [{"ticker": "AAA"}], True)["AAA"])
+        self.assertEqual(council_context.news_grounding(None, None), {})
+
+
+class TestTickerFields(unittest.TestCase):
+    def test_fields_the_rules_name_are_sent_and_missing_readings_are_none(self):
+        live, closed = assemble_slim_tickers([
+            {"ticker": "AAA", "price": 10.0, "vwap": 9.8, "distance_from_vwap": 2.04, "rvol": 2.5, "gamma_flip_price": 9.5},
+            {"ticker": "BBB", "price": 10.0, "vwap": 9.8, "distance_from_vwap": 0.0, "rvol": 0.0, "gamma_flip_price": 0.0},
+        ])
+        self.assertEqual((live["distance_from_vwap"], live["rvol"], live["gamma_flip_price"]), (2.04, 2.5, 9.5))
+        self.assertEqual((closed["distance_from_vwap"], closed["rvol"], closed["gamma_flip_price"]), (None, None, None))
+
+
+class TestSubagents(unittest.TestCase):
+    def test_macro_sentinel_keeps_market_wide_sections(self):
+        prompts = []
+
+        def fake_generate(prompt, instruction, mode, tools=None, timeout=None, model_name=None, runner=None):
+            prompts.append(prompt)
+            return SimpleNamespace(text="ok")
+
+        fw = agent_framework.AgentFramework()
+        fw.generate_response_with_fallback = fake_generate
+        agent = fw.create_agent_tool("Macro Sentinel", "engine_instructions/macro_sentinel.md", mode="FAST")
+        tickers = assemble_slim_tickers(
+            [{"ticker": "SPY", "price": 600.0, "session_change_pct": -1.5, "freshness": "CURRENT"}]
+        )
+        context = agent_framework.build_subagent_prehydration_json(
+            tickers, {"cash": "1"}, "OPEN",
+            fx_snapshot={"rate": "1.1"},
+            rates_credit_stress={"state": "WARNING"},
+            sector_rotation={"state": "DEFENSIVE"},
+            qualitative_grounding={"SPY": {"headline": "Fed holds"}},
+        )
+        token = agent_framework.set_active_council_context({"market_snapshot_json": context})
+        try:
+            agent("Assess the macro picture")
+        finally:
+            agent_framework.reset_active_council_context(token)
+
+        sent = json.loads(prompts[0].split("```json\n")[1].split("\n```")[0])
+        self.assertEqual(sent["rates_credit_stress"]["state"], "WARNING")
+        self.assertEqual(sent["sector_rotation"]["state"], "DEFENSIVE")
+        self.assertEqual(sent["qualitative_grounding"]["SPY"]["headline"], "Fed holds")
+        self.assertEqual(sent["market_status"], "OPEN")
+        self.assertEqual(sent["tickers"][0]["session_change_pct"], -1.5)
+
+
+class TestReaders(unittest.TestCase):
+    def test_unreadable_trade_journal_is_unknown_not_empty(self):
+        service = MagicMock()
+        service.list_trades.side_effect = RuntimeError("locked")
+        with patch.object(web_server, "get_persistence_service", return_value=service):
+            self.assertIsNone(web_server._recent_trades_for_council())
+
+    def test_command_line_packet_has_the_same_sections(self):
+        service = MagicMock()
+        service.get_decision_log.return_value = LOG
+        service.list_trades.side_effect = RuntimeError("locked")
+        logs = []
+        with patch("persistence.get_persistence_service", return_value=service), \
+             patch("alert_monitor.ALERT_MONITOR.get_dashboard_payload", return_value={}), \
+             patch("sector_rotation.council_summary", return_value={"state": "NEUTRAL"}):
+            out = main._dashboard_sections({"tickers": [{"ticker": "AAA"}], "qualitative_grounding": NEWS}, logs.append)
+        self.assertEqual(out["decision_log"][0]["ticker"], "AAA")
+        self.assertIn("AAA", out["qualitative_grounding"])
+        self.assertEqual(out["sector_rotation"]["state"], "NEUTRAL")
+        self.assertIsNone(out["recent_trades"])
+        self.assertTrue(logs)
+
+    def test_news_is_the_last_optional_section_dropped_when_a_prompt_is_too_long(self):
+        self.assertEqual(prompt_budget.DATA_PACKET_SHED_ORDER[-1], "qualitative_grounding")
+
+
+if __name__ == "__main__":
+    unittest.main()

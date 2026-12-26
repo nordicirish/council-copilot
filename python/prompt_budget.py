@@ -55,6 +55,7 @@ DATA_PACKET_SHED_ORDER: Tuple[str, ...] = (
     "precomputed_analytics.colab_vol_surface",
     "trade_lessons",  # oldest lesson first, one at a time
     "intraday_1m_structure",
+    "qualitative_grounding",
 )
 DATA_PACKET_OMITTED_NOTE = (
     "These DATA_PACKET sections were left out so the packet fits the model's input limit. They are absent, "

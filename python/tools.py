@@ -26,6 +26,7 @@ from portfolio_proposals import PROPOSAL_STORE
 from improvement_proposals import IMPROVEMENT_STORE, is_agent_caller, lesson_items_from_payload
 
 try:
+    from council_context import council_decisions
     from persistence import get_persistence_service, PersistenceError, PersistenceValidationError, strip_ssot_history
     from colab_calibration import (
         ARTIFACT_REGISTRY,
@@ -36,6 +37,7 @@ try:
     from sec_risk_overrides import annotate_sec_nlp_tickers
     from broker_fees import DEFAULT_US_FRICTION_HURDLE_PCT
 except ImportError:
+    from python.council_context import council_decisions
     from python.persistence import get_persistence_service, PersistenceError, PersistenceValidationError, strip_ssot_history
     from python.colab_calibration import (
         ARTIFACT_REGISTRY,
@@ -213,12 +215,12 @@ def update_trade_lessons(lessons_json: str) -> str:
 
 
 def read_decision_log(limit: int = 10) -> str:
-    """Reads the recent ledger of Council decisions (defaults to the latest 10 entries; limit<=0 returns all)."""
+    """Reads the latest Council decisions (default 10). limit<=0 returns every row, fired alerts included."""
     try:
         service = get_persistence_service()
         data = service.get_decision_log()
         if isinstance(data, list) and isinstance(limit, int) and limit > 0:
-            data = data[-limit:]
+            data = council_decisions(data)[-limit:]
         return json.dumps(data, separators=(",", ":"), default=str)
     except Exception as e:
         return f"Error reading decision log: {str(e)}"
@@ -452,6 +454,7 @@ def get_market_data() -> str:
         "timestamp": state.get("timestamp"),
         "financial_state_valid": state.get("financial_state_valid", True),
         "tickers": state.get("tickers"),
+        "qualitative_grounding": state.get("qualitative_grounding") or {},
     }
     if state.get("persistence_error"):
         data_to_return["persistence_error"] = state.get("persistence_error")

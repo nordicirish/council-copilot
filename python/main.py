@@ -59,6 +59,35 @@ def initialize_context_files():
         except Exception as e:
             pass
 
+def _dashboard_sections(live_state, log):
+    """The packet sections the web chat also sends, so both versions see the same records."""
+    import council_context
+    import sector_rotation
+    from alert_monitor import ALERT_MONITOR
+    from chat_payload_parser import assemble_slim_tickers
+    from persistence import get_persistence_service
+
+    state = live_state if isinstance(live_state, dict) else {}
+    tickers = assemble_slim_tickers(state.get("tickers"))
+    sections = {
+        "tickers": tickers,
+        "sector_rotation": sector_rotation.safe_council_summary(log=log),
+        "qualitative_grounding": council_context.news_grounding(state.get("qualitative_grounding"), tickers),
+        "alerts": council_context.alert_summary(ALERT_MONITOR.get_dashboard_payload()),
+    }
+    service = get_persistence_service()
+    for name, read in (
+        ("decision_log", lambda: council_context.recent_decisions(service.get_decision_log())),
+        ("recent_trades", lambda: council_context.recent_trades(service.list_trades(limit=council_context.MAX_TRADES))),
+    ):
+        try:
+            sections[name] = read()
+        except Exception as exc:
+            sections[name] = None  # unknown, not empty
+            log(f"[System Warning] Could not read {name}: {type(exc).__name__}")
+    return sections
+
+
 def main():
     print("Initializing GEM Trading CLI Subagent System...")
     agent_framework.enable_handshake_file_logging()
@@ -103,6 +132,8 @@ def main():
     # Rates + Credit Stress (FRED 10Y yield vs HY spread) for the DATA_PACKET
     import bond_stress
     bond_stress.start_background_refresher(log=framework.log)
+    import sector_rotation
+    sector_rotation.start_background_refresher(log=framework.log)
     tools.start_market_daemon(suppress_daemon_stdout=True)
 
     # Conversations left by a stopped or crashed GEM process hold portfolio data: delete them now.
@@ -137,6 +168,7 @@ def main():
                     "rates_credit_stress": bond_stress.safe_council_summary(),
                     "ssot": slim_ssot,
                     "precomputed_analytics": precomputed,
+                    **_dashboard_sections(live_state, framework.log),
                 }
                 auto_data_block = (
                     "\n[SYSTEM AUTO-INJECT: LIVE_DATA_PACKET]\n```json\n"

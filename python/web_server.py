@@ -95,6 +95,7 @@ import sector_rotation
 import broker_fees
 import borrow_fees
 import buyback_check
+import council_context
 import chart_terminal
 import rules_publisher
 import target_tuner
@@ -642,6 +643,15 @@ def _compact_data_packet_for_llm(
             compact_lessons.append(entry)
 
     return compact_tickers, compact_analytics, compact_lessons
+
+
+def _recent_trades_for_council(limit: int = council_context.MAX_TRADES) -> Optional[List[Dict[str, Any]]]:
+    """The Owner's newest recorded trades, or None when the journal can't be read (unknown, not "no trades")."""
+    try:
+        return council_context.recent_trades(get_persistence_service().list_trades(limit=limit), limit)
+    except Exception as e:
+        framework.log(f"[System Warning] Optional trade journal read failed: {redact_secrets(str(e))}")
+        return None
 
 
 def _with_portfolio_risk(analytics: Dict[str, Any]) -> Dict[str, Any]:
@@ -2036,17 +2046,7 @@ def chat_endpoint(req: ChatRequest):
                     framework.log(f"[System Warning] Optional precomputed analytics failed: {redact_secrets(str(ae))}")
 
                 slim_ssot = strip_ssot_history(ssot)
-                compact_decision_log = []
-                for entry in decision_log[-5:]:
-                    if isinstance(entry, collections.abc.Mapping):
-                        compact_decision_log.append({
-                            "id": entry.get("id"),
-                            "ticker": entry.get("ticker"),
-                            "action_proposed": entry.get("action_proposed"),
-                            "decision_outcome": entry.get("decision_outcome"),
-                            "timestamp_utc": entry.get("timestamp_utc") or entry.get("timestamp"),
-                            "trigger_context": entry.get("trigger_context"),
-                        })
+                grounding = live_state.get("qualitative_grounding")
 
                 compact_tickers, compact_analytics, compact_lessons = _compact_data_packet_for_llm(
                     slim_tickers,
@@ -2068,7 +2068,11 @@ def chat_endpoint(req: ChatRequest):
                     "ssot": slim_ssot,
                     "precomputed_analytics": compact_analytics,
                     "trade_lessons": compact_lessons,
-                    "decision_log": compact_decision_log,
+                    "decision_log": council_context.recent_decisions(decision_log),
+                    # Background news check, trades the Owner recorded, and alerts, as the dashboard shows them
+                    "qualitative_grounding": council_context.news_grounding(grounding, slim_tickers),
+                    "recent_trades": _recent_trades_for_council(),
+                    "alerts": council_context.alert_summary(ALERT_MONITOR.get_dashboard_payload()),
                 }
                 if should_attach_charts(req):
                     try:
@@ -2109,6 +2113,7 @@ def chat_endpoint(req: ChatRequest):
                     fx_snapshot=fx_snapshot,
                     rates_credit_stress=rates_credit_stress,
                     sector_rotation=sector_rotation_summary,
+                    qualitative_grounding=council_context.news_grounding(grounding, slim_tickers, headlines_only=True),
                 )
                 framework.log(f"[System] DATA_PACKET injected: {len(slim_tickers)} tickers, {len(portfolio)} positions.")
             except Exception as enrichment_err:
@@ -3857,6 +3862,7 @@ def _build_review_evidence(limit: int = 25) -> Dict[str, Any]:
         "alert_backtest_summary": {k: v for k, v in alert_bt.items() if k != "entries"},
         "alert_backtest_entries": (alert_bt.get("entries") or [])[-limit:],
         "gpu_walk_forward_backtest": gpu_backtest,
+        "executed_trades": _recent_trades_for_council(limit),
         "sector_rotation_tuning": {
             "active_thresholds": rot_th_meta["active"],
             "custom_keys": rot_th_meta["custom_keys"],

@@ -888,6 +888,9 @@ class TestStage332ContextAndTokenEfficiency(_IsolatedChatTestMixin, unittest.Tes
         self.assertEqual(compact_parsed["tickers"][0]["net_gex_total"], 1.234)
         self.assertIn("trade_lessons", compact_parsed)
         self.assertIn("decision_log", compact_parsed)
+        self.assertIn("recent_trades", compact_parsed)
+        self.assertIn("armed", compact_parsed["alerts"])
+        self.assertEqual(compact_parsed["qualitative_grounding"], {})
         rcs = compact_parsed["rates_credit_stress"]
         self.assertIn(rcs["state"], {"CALM", "WATCH", "WARNING", "UNAVAILABLE"})
         self.assertIn("Rule A-3 applies", rcs["note"])

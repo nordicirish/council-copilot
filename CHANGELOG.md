@@ -8,6 +8,13 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### The AI Council sees the same records as the dashboard (`python/council_context.py`)
+- Each chat now includes the background news check, your last 10 recorded trades, armed alerts, and alerts fired in the last 48 hours.
+- Recent decisions are no longer crowded out by fired alerts, in the chat data or in `read_decision_log`.
+- Stock rows now include relative volume, distance from VWAP, the gamma flip price, the 50-day average and dollar volume. A missing reading is left out, not sent as 0.
+- The Macro Sentinel and Sentiment Engine now receive the rates and credit signal, sector rotation, EUR/USD and news, which were being trimmed away.
+- Review Log can see the trades you actually made. The command-line version gets the same sections as the web chat, except portfolio risk, event reactions and trade lessons.
+
 ### News summaries on the Today page (`static/research_digest.js`, `static/index.html`, `static/styles.css`)
 - The digest block is now called **News summaries**. It lists your holdings and watchlist first, then the strongest written summaries from other stocks, with a **Show all** button.
 
