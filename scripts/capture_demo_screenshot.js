@@ -55,7 +55,7 @@ const BROWSER_CANDIDATES = {
 
 const VIEWS = ['council', 'today', 'metric-guide', 'pro', 'portfolio', 'ticket', 'alerts', 'opportunities'];
 const GUIDE_SHOTS = [
-    { file: 'ui-today.png', view: 'today' },
+    { file: 'ui-today.png', view: 'today', height: 1180 },
     { file: 'ui-metric-guide.png', view: 'metric-guide' },
     { file: 'ui-table-pro.png', view: 'pro' },
     { file: 'ui-portfolio.png', view: 'portfolio', height: 1500 },
@@ -93,6 +93,18 @@ function findBrowser() {
 
 // ── Demo data (made up; never real holdings) ─────────────────────────────────────────────
 function buildDemoApi() {
+    const news = (summary, score, catalyst, tone = 'n/a') => ({
+        finbert_sentiment: score, headline_count: 3, top_headline: summary, one_line_summary: summary,
+        sentiment_score: score, catalyst_type: catalyst, earnings_call_tone: tone, llm_reviewed: true,
+    });
+    const newsSummaries = {
+        NVDA: news('Sample: quarterly results beat estimates.', 0.7, 'earnings', 'bullish'),
+        MSFT: news('Sample: a new cloud contract was announced.', 0.4, 'product_contract'),
+        CAT: news('Sample: an analyst raised the price target.', 0.6, 'analyst'),
+        KO: news('Sample: full-year guidance was left unchanged.', 0.1, 'guidance'),
+        UPS: news('Sample: guidance was cut on weaker volumes.', -0.5, 'guidance', 'cautious'),
+        HD: news('Sample: mixed views on housing demand.', 0.0, 'macro_sector'),
+    };
     const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     const tk = (ticker, price, chg, extra = {}) => ({
         ticker, price, session_change_pct: chg, gap_percent: 0.1, atr_percent: 2.4, rsi: 52, vwap: price * 0.995,
@@ -311,12 +323,19 @@ function buildDemoApi() {
         },
         '/api/colab/status': {
             transport: { mode: 'cli', ready: true },
-            artifacts: { quant_scout: { loaded: true, item_count: scoutIdeas.length, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 48 } } },
+            artifacts: {
+                quant_scout: { loaded: true, item_count: scoutIdeas.length, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 48 } },
+                news_digest: { loaded: true, item_count: Object.keys(newsSummaries).length, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 24 } },
+            },
             pipeline: { state: 'idle', jobs: {} },
         },
         '/api/colab/artifacts/quant_scout': {
             artifact_type: 'quant_scout', loaded: true, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 48 },
             data: { schema_version: '2.0', universe_size: 520, candidates: scoutIdeas },
+        },
+        '/api/colab/artifacts/news_digest': {
+            artifact_type: 'news_digest', loaded: true, freshness: { fresh: true, stale: false, age_hours: 1.0, ttl_hours: 24 },
+            data: { schema_version: '2.0', generated_at_utc: now, model_used: 'google/gemma-4-26b-a4b-it+ProsusAI/finbert', universe_size: 531, lookback_hours: 48, tickers: newsSummaries },
         },
         '/api/proposals': { status: 'success', proposals: [] },
     };
