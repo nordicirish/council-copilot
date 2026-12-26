@@ -68,6 +68,49 @@ class TestQuantScoutWorker(unittest.TestCase):
         self.assertNotIn("SHRT", cand_syms)
         self.assertEqual(cand_syms[0], "UNCR")
 
+    def test_context_figures_never_change_the_ranking_and_match_portfolio_health(self):
+        from portfolio_risk import compute_portfolio_risk
+
+        rng = np.random.default_rng(5)
+        market = rng.normal(0.0004, 0.01, 250)
+        histories = {"SPY": _make_price_df(market)}
+        for i, beta in enumerate((0.5, 1.0, 1.5, 2.0)):
+            histories[f"STK{i}"] = _make_price_df(beta * market + rng.normal(0.001, 0.01, 250))
+        histories["NEWB"] = _make_price_df(rng.normal(0.002, 0.01, 80))
+        requested = []
+
+        def run(with_market):
+            def fetch(universe):
+                requested.append(list(universe))
+                return {s: histories[s] for s in universe if with_market or s != "SPY"}
+
+            options = {"tickers": [s for s in histories if s != "SPY"]}
+            payload = quant_scout_worker.run_quant_scout_job({"options": options}, history_fetcher=fetch)
+            return colab_calibration.validate_quant_scout_artifact(payload)
+
+        with_spy, without_spy = run(True), run(False)
+        self.assertIn("SPY", requested[0])
+        self.assertEqual(with_spy["universe_size"], 5)  # the benchmark is not counted as screened
+        figures = ("sp500_beta", "below_1y_high_pct", "vol_rank_pct")
+        strip = [[{k: v for k, v in c.items() if k not in figures} for c in p["candidates"]] for p in (with_spy, without_spy)]
+        self.assertEqual(strip[0], strip[1])
+        self.assertTrue(all("sp500_beta" not in c for c in without_spy["candidates"]))
+
+        rows = {c["ticker"]: c for c in with_spy["candidates"]}
+        held = [{"ticker": f"STK{i}", "valuation": {"market_value_usd": 100}} for i in range(4)]
+        for h in compute_portfolio_risk(held, histories)["holdings"]:
+            self.assertEqual([rows[h["ticker"]][k] for k in figures], [h[k] for k in figures], h["ticker"])
+        self.assertNotIn("vol_rank_pct", rows["NEWB"])  # too new to rank: left out, never zero
+
+    def test_impossible_context_figures_are_rejected(self):
+        base = {"ticker": "AAA", "composite_score": 1.0, "rs_3m_pct": 1.0, "corr_to_portfolio": 0.0,
+                "vol_regime": "NORMAL", "cluster_label": "X"}
+        for bad in ({"below_1y_high_pct": 5.0}, {"vol_rank_pct": 101.0}, {"sp500_beta": float("nan")}):
+            payload = quant_scout_worker.score_universe_histories({})
+            payload.update(universe_size=1, candidates=[{**base, **bad}])
+            with self.assertRaises(ValueError):
+                colab_calibration.validate_quant_scout_artifact(payload)
+
     def test_excludes_volatility_indices_macro_and_sector_etfs_end_to_end(self) -> None:
         rng = np.random.default_rng(77)
         n = 140

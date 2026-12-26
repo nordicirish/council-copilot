@@ -7,7 +7,7 @@
     <title>Gemini Gem Stock Market Council Dashboard</title>
     <meta name="description" content="Gemini Gem Stock Market Council — Real-time market intelligence dashboard">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=19.49">
+    <link rel="stylesheet" href="styles.css?v=19.50">
     <link rel="stylesheet" href="modern_ui.css?v=18.74">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -649,6 +649,10 @@
                                         <option value="adv_usd_m">Highest Liquidity (ADV)</option>
                                     </select>
                                 </label>
+                                <label class="scout-modal-ctrl scout-gaining-ctrl">
+                                    <input id="scout-gaining-sectors-only" type="checkbox">
+                                    <span>Gaining sectors only</span>
+                                </label>
                                 <input id="scout-modal-search" type="search" class="scout-modal-search"
                                     placeholder="Filter ticker or notes..." aria-label="Filter ticker or notes">
                             </div>
@@ -666,6 +670,8 @@
                                                 <th>RSI</th>
                                                 <th>Port. Corr</th>
                                                 <th>PEAD</th>
+                                                <th title="Typical move for each 1% move of the S&amp;P 500, over about six months">Beta</th>
+                                                <th title="Latest daily close compared with the highest close of the past year">From high</th>
                                                 <th>Vol Regime</th>
                                                 <th>ADV ($M)</th>
                                                 <th>Colab Cluster &amp; Notes</th>
@@ -674,7 +680,7 @@
                                         </thead>
                                         <tbody id="scout-rankings-tbody">
                                             <tr>
-                                                <td colspan="11" style="text-align:center; padding: 24px; color: var(--text-muted);">No Colab Stock Finder ideas loaded yet.</td>
+                                                <td colspan="13" style="text-align:center; padding: 24px; color: var(--text-muted);">No Colab Stock Finder ideas loaded yet.</td>
                                             </tr>
                                         </tbody>
                                     </table>
@@ -1440,10 +1446,10 @@
     <script src="watchlist_scout.js?v=19.76"></script>
     <script src="macro_analytics.js?v=19.76"></script>
     <script src="action_brief.js?v=19.77"></script>
-    <script src="research_digest.js?v=19.78"></script>
+    <script src="research_digest.js?v=19.79"></script>
     <script src="market_table.js?v=19.80"></script>
     <script src="app.js?v=19.78"></script>
-    <script src="sector_rotation.js?v=19.74"></script>
+    <script src="sector_rotation.js?v=19.75"></script>
     <script src="modern_ui.js?v=18.98"></script>
 </body>
 

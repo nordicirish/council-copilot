@@ -21,6 +21,15 @@ import pandas as pd
 JSON_START_MARKER = "<<<GEM_COLAB_JSON_START>>>"
 JSON_END_MARKER = "<<<GEM_COLAB_JSON_END>>>"
 
+# Context figures shown beside the score, never part of it. Same definitions as portfolio_risk.py, repeated
+# here because this file is sent to Colab on its own.
+MARKET_TICKER = "SPY"
+BETA_SESSIONS = 120
+MIN_BETA_SESSIONS = 40
+YEAR_SESSIONS = 252
+VOL_WINDOW = 20
+MIN_VOL_READINGS = 120
+
 EXCLUDED_NON_STOCK_TICKERS: frozenset[str] = frozenset({
     # Volatility & VIX ETPs/indices
     "VIX", "VVIX", "VIXY", "VIXM", "UVXY", "SVXY", "VXX", "UVIX", "SVIX",
@@ -315,6 +324,33 @@ def _compute_rsi_14(closes: pd.Series) -> float:
     return round(max(0.0, min(100.0, float(rsi))), 2)
 
 
+def _bounded(value: float, lo: float, hi: float, digits: int) -> Optional[float]:
+    """Rounded value, or None when it is not finite or falls outside what the artifact accepts."""
+    number = float(value)
+    return round(number, digits) if math.isfinite(number) and lo <= number <= hi else None
+
+
+def _context_figures(close: pd.Series, market_close: Optional[pd.Series]) -> Dict[str, Optional[float]]:
+    """Beta to the S&P 500, distance below the one-year high and volatility rank; None when unknown."""
+    close = close[close > 0]
+    beta: Optional[float] = None
+    if market_close is not None:
+        pair = pd.concat(
+            [close.tail(BETA_SESSIONS + 1).pct_change(), market_close.tail(BETA_SESSIONS + 1).pct_change()],
+            axis=1, join="inner",
+        ).dropna()
+        variance = float(pair.iloc[:, 1].var()) if len(pair) >= MIN_BETA_SESSIONS else 0.0
+        if variance > 0:
+            beta = _bounded(pair.iloc[:, 0].cov(pair.iloc[:, 1]) / variance, -20.0, 20.0, 2)
+    year = close.tail(YEAR_SESSIONS)
+    below_high = _bounded((year.iloc[-1] / year.max() - 1.0) * 100.0, -100.0, 0.0, 1) if len(year) else None
+    readings = close.pct_change().rolling(VOL_WINDOW).std().dropna().tail(YEAR_SESSIONS)
+    vol_rank: Optional[float] = None
+    if len(readings) >= MIN_VOL_READINGS and float(readings.max()) > 0:
+        vol_rank = _bounded((readings <= readings.iloc[-1]).mean() * 100.0, 0.0, 100.0, 0)
+    return {"sp500_beta": beta, "below_1y_high_pct": below_high, "vol_rank_pct": vol_rank}
+
+
 def score_universe_histories(
     price_histories: Dict[str, pd.DataFrame],
     portfolio_weights_pct: Optional[Dict[str, float]] = None,
@@ -324,8 +360,12 @@ def score_universe_histories(
     sector_map: Optional[Dict[str, str]] = None,
     sectors_filter: Optional[Sequence[str]] = None,
     max_rsi: Optional[float] = None,
+    market_history: Optional[pd.DataFrame] = None,
 ) -> Dict[str, Any]:
-    """Score & rank universe OHLCV histories into a Schema v2.0 `quant_scout` payload."""
+    """Score & rank universe OHLCV histories into a Schema v2.0 `quant_scout` payload.
+
+    ``market_history`` (SPY) is only the benchmark for each candidate's beta; it is not scored.
+    """
     weights = {str(k).strip().upper(): float(v) for k, v in (portfolio_weights_pct or {}).items() if v}
     held_set = set(weights.keys())
     clean_sectors = [str(s).strip() for s in (sectors_filter or ()) if str(s).strip()]
@@ -350,7 +390,13 @@ def score_universe_histories(
                 vec = np.array([w / total_w for _, w in ret_weights], dtype=float)
                 port_ret_series = pd.Series(joined.values @ vec, index=joined.index)
 
+    market_close: Optional[pd.Series] = None
+    if market_history is not None and "Close" in market_history.columns:
+        market_close = pd.to_numeric(market_history["Close"], errors="coerce").dropna()
+        market_close = market_close[market_close > 0]
+
     scored_rows: List[Dict[str, Any]] = []
+    closes_by_sym: Dict[str, pd.Series] = {}
     for raw_sym, df in price_histories.items():
         sym = str(raw_sym or "").strip().upper()
         if not sym or sym in held_set or is_excluded_non_stock_ticker(sym) or df is None or df.empty:
@@ -406,6 +452,7 @@ def score_universe_histories(
         raw_comp = (0.55 * rs_3m) + (0.35 * rs_1m) + (0.20 * pead_score) - (18.0 * max(0.0, corr)) - (0.15 * max(0.0, ann_vol - 40.0))
         composite_score = round(max(-100.0, min(100.0, float(raw_comp))), 4)
 
+        closes_by_sym[sym] = close
         scored_rows.append({
             "ticker": sym,
             "sector": sector_label,
@@ -433,6 +480,7 @@ def score_universe_histories(
         )
         for row, cl in zip(top_rows, clusters):
             row["cluster_label"] = cl
+            row.update(_context_figures(closes_by_sym[row["ticker"]], market_close))
             row["rationale"] = (
                 f"[{row['sector']}] 3m RS {row['rs_3m_pct']:+.1f}%, 1m {row['rs_1m_pct']:+.1f}%, "
                 f"RSI {row['rsi_14']:.0f}, corr {row['corr_to_portfolio']:+.2f}, "
@@ -525,7 +573,11 @@ def run_quant_scout_job(
             universe.append(s)
 
     fetcher = history_fetcher or _yfinance_bulk_history_fetcher
-    histories = fetcher(universe)
+    add_market = MARKET_TICKER not in universe
+    histories = fetcher(universe + [MARKET_TICKER] if add_market else universe)
+    market_history = histories.get(MARKET_TICKER)
+    if add_market:  # benchmark only: keep it out of the screened universe
+        histories = {sym: df for sym, df in histories.items() if sym != MARKET_TICKER}
     return score_universe_histories(
         histories,
         weights,
@@ -533,6 +585,7 @@ def run_quant_scout_job(
         sector_map=sector_map,
         sectors_filter=clean_sectors or None,
         max_rsi=max_rsi,
+        market_history=market_history,
     )
 
 

@@ -676,6 +676,9 @@ def validate_quant_scout_artifact(payload: Any) -> Dict[str, Any]:
         "corr_to_portfolio": (-1.0, 1.0),
         "pead_score": (-100.0, 100.0),
         "adv_usd_m": (0.0, 1_000_000.0),
+        "sp500_beta": (-20.0, 20.0),
+        "below_1y_high_pct": (-100.0, 0.0),
+        "vol_rank_pct": (0.0, 100.0),
     }
     allowed_fields = set(float_bounds.keys()) | {"ticker", "sector", "vol_regime", "cluster_label", "rationale"}
     required_fields = {"ticker", "composite_score", "rs_3m_pct", "corr_to_portfolio", "vol_regime", "cluster_label"}

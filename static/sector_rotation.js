@@ -155,6 +155,42 @@ function _rotDirectionText(data) {
     return { text: 'no clear direction', cls: '' };
 }
 
+// Money flow for a sector name, as shown on the board. A theme without its own row uses its parent sector.
+const SECTOR_ROT_THEME_PARENTS = {
+    semiconductors: 'technology',
+    'ai & data': 'technology',
+    biotech: 'healthcare',
+    'aerospace & defense': 'industrials',
+};
+
+function sectorFlowsAvailable() {
+    const data = _lastSectorRotationStatus;
+    return Boolean(data && data.available && Array.isArray(data.sectors) && data.sectors.length);
+}
+window.sectorFlowsAvailable = sectorFlowsAvailable;
+
+function sectorFlowFor(sectorName) {
+    if (!sectorFlowsAvailable()) return null;
+    const find = (name) => _lastSectorRotationStatus.sectors.find((s) => s && String(s.sector || '').toLowerCase() === name);
+    const key = String(sectorName || '').trim().toLowerCase();
+    const parent = Object.prototype.hasOwnProperty.call(SECTOR_ROT_THEME_PARENTS, key) ? SECTOR_ROT_THEME_PARENTS[key] : null;
+    for (const name of [key, parent]) {
+        const row = name ? find(name) : null;
+        const flow = row ? _rotDisplayFlow(row).value : null;
+        if (flow !== null) {
+            return { flow, sector: String(row.sector), etf: String(row.etf || ''), asOf: String(_lastSectorRotationStatus.as_of_date || '') };
+        }
+    }
+    return null;
+}
+window.sectorFlowFor = sectorFlowFor;
+
+function _refreshFinderSectorFlow() {
+    if (typeof renderScoutRankingsModal === 'function' && Array.isArray(_lastQuantScoutCandidates) && _lastQuantScoutCandidates.length) {
+        renderScoutRankingsModal();
+    }
+}
+
 function openSectorRotationView(focusSector) {
     if (typeof setWorkspaceView === 'function') setWorkspaceView('opportunities');
     const card = document.getElementById('sector-rotation-card');
@@ -550,7 +586,10 @@ function renderSectorRotationPanel(status) {
     if (!tbody) return;
 
     const data = status && typeof status === 'object' ? status : {};
-    if (status && typeof status === 'object') _lastSectorRotationStatus = data;
+    if (status && typeof status === 'object') {
+        _lastSectorRotationStatus = data;
+        _refreshFinderSectorFlow();
+    }
     if (!data.available || !Array.isArray(data.sectors) || !data.sectors.length) {
         if (asOfEl) asOfEl.textContent = '11 GICS + 4 thematic ETFs vs SPY · unavailable';
         if (strValEl) { strValEl.textContent = '—'; strValEl.className = 'rot-kpi-main'; }

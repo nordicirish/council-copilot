@@ -16,7 +16,7 @@
  * Options:
  *   --out <file>     PNG to write (default .agents/state/screenshots/demo-ai-council.png, gitignored)
  *   --guide          write all user guide images to docs/images/ (ignores the options below)
- *   --view <name>    council (default), today, metric-guide, pro, portfolio, ticket or alerts
+ *   --view <name>    council (default), today, metric-guide, pro, portfolio, ticket, alerts or opportunities
  *   --scale <n>      device pixel ratio, 1 or 2 (default 2 → 2880x1800 for a 1440x900 viewport)
  *   --width/--height viewport size in CSS px (default 1440x900)
  *
@@ -53,7 +53,7 @@ const BROWSER_CANDIDATES = {
     linux: ['/usr/bin/microsoft-edge', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'],
 };
 
-const VIEWS = ['council', 'today', 'metric-guide', 'pro', 'portfolio', 'ticket', 'alerts'];
+const VIEWS = ['council', 'today', 'metric-guide', 'pro', 'portfolio', 'ticket', 'alerts', 'opportunities'];
 const GUIDE_SHOTS = [
     { file: 'ui-today.png', view: 'today' },
     { file: 'ui-metric-guide.png', view: 'metric-guide' },
@@ -132,11 +132,12 @@ function buildDemoApi() {
     };
     const sentinel = { enabled: false, provider: 'local', interval_sec: 600, model_chain: [], api_key_configured: false, last_run: null };
     const newsMonitor = { config: { enabled: false, interval_sec: 900, use_llm: true }, api_key_configured: false, last_poll: null, recent_hits: [] };
-    const idea = (ticker, sector, score, rs1m, rs3m, rsi, corr) => ({
+    const idea = (ticker, sector, score, rs1m, rs3m, rsi, corr, beta, fromHigh, volRank) => ({
+        sp500_beta: beta, below_1y_high_pct: fromHigh, vol_rank_pct: volRank,
         ticker, sector, composite_score: score, rs_1m_pct: rs1m, rs_3m_pct: rs3m, rs_6m_pct: rs3m * 1.4, rsi_14: rsi, corr_to_portfolio: corr,
         pead_score: 0, adv_usd_m: 400, vol_regime: 'NORMAL', cluster_label: 'LOW_CORR', rationale: `3m RS +${rs3m}%, RSI ${rsi}, corr +${corr}`,
     });
-    const scoutIdeas = [idea('LLY', 'Healthcare', 74, 7.4, 18.2, 59, 0.12), idea('CAT', 'Industrials', 69, 6.1, 15.5, 60, 0.21), idea('COST', 'Consumer Staples', 63, 4.8, 11.9, 57, 0.15)];
+    const scoutIdeas = [idea('LLY', 'Healthcare', 74, 7.4, 18.2, 59, 0.12, 0.62, -3.1, 41), idea('CAT', 'Industrials', 69, 6.1, 15.5, 60, 0.21, 1.08, -1.4, 55), idea('COST', 'Consumer Staples', 63, 4.8, 11.9, 57, 0.15, 0.71, -5.8, 22)];
     const semis = { sector: 'Semiconductors', short_label: 'Semis', etf: 'SMH', phase: 'LEADING', strength_score: 42, flow_score: 42, flow_scaled: 42, momentum_scaled: 18, rrg_quadrant: 'LEADING', rs_5d_pct: '1.40', available: true };
     const software = { sector: 'Software', short_label: 'Software', etf: 'IGV', phase: 'WEAKENING', strength_score: 25, flow_score: -25, flow_scaled: -25, momentum_scaled: -14, rrg_quadrant: 'LAGGING', rs_5d_pct: '-0.90', available: true };
     const ladderTier = (tier, label, pct, sharesToSell, limit) => ({
@@ -266,7 +267,13 @@ function buildDemoApi() {
         '/api/analytics/sector_rotation': {
             available: true, state: 'CALM', as_of_date: '2026-12-08', gics_available: 11, gics_total: 11,
             rotation_index: 34, rotation_index_prev_5d: 30, rotation_index_delta_5d: 4, intensity_label: 'MODERATE', macro_tilt: 'NEUTRAL',
-            sectors: [], early_inflows: [], early_outflows: [], held_outflow_warnings: [], held_inflow_tailwinds: [], watchlist_inflow_leaders: [],
+            sectors: [
+                semis,
+                { ...semis, sector: 'Healthcare', short_label: 'Healthcare', etf: 'XLV', phase: 'ROTATING_IN', strength_score: 38, flow_score: 38, flow_scaled: 38, momentum_scaled: 22, rrg_quadrant: 'IMPROVING', rs_5d_pct: '1.10' },
+                { ...semis, sector: 'Industrials', short_label: 'Industrials', etf: 'XLI', phase: 'NEUTRAL', strength_score: 12, flow_score: 12, flow_scaled: 12, momentum_scaled: 4, rrg_quadrant: 'LEADING', rs_5d_pct: '0.30' },
+                { ...semis, sector: 'Consumer Staples', short_label: 'Staples', etf: 'XLP', phase: 'ROTATING_OUT', strength_score: 21, flow_score: -21, flow_scaled: -21, momentum_scaled: -9, rrg_quadrant: 'LAGGING', rs_5d_pct: '-0.60' },
+            ],
+            early_inflows: [], early_outflows: [], held_outflow_warnings: [], held_inflow_tailwinds: [], watchlist_inflow_leaders: [],
             ticker_sectors: { NVDA: semis, AMD: semis, PLTR: software },
         },
         '/api/analytics/bond_stress': {
@@ -388,6 +395,7 @@ function prepareExpression(view) {
         portfolio: `window.setWorkspaceView('portfolio');`,
         ticket: `await window.openExecutionPlanModal('NVDA');`,
         alerts: `window.setWorkspaceView('alerts');`,
+        opportunities: `window.setWorkspaceView('opportunities');`,
         council: `
             const ui = window.chatUI;
             if (!ui) return 'chatUI not found';

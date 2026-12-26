@@ -3315,6 +3315,22 @@ td.num-col {
     white-space: nowrap;
 }
 
+.scout-sector-flow {
+    margin-left: 6px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.scout-vol-rank {
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.scout-gaining-ctrl {
+    cursor: pointer;
+}
+
 .scout-score-pill {
     font-family: 'JetBrains Mono', monospace;
     font-weight: 700;

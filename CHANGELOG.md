@@ -8,6 +8,11 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Feature: sector flow and risk figures in Stock Finder (`static/research_digest.js`, `static/sector_rotation.js`, `python/colab_workers/quant_scout_worker.py`)
+- Each Stock Finder row shows its sector's current money flow from the Sector rotation board, and **Gaining sectors only** hides stocks in other sectors. A theme without its own row uses its parent sector.
+- New **Beta** and **From high** columns and a volatility rank, calculated in the cloud job with the same definitions as Portfolio health. Results from earlier runs show **—** until the next scan.
+- The Colab score and ranking are unchanged. SPY is downloaded only as the beta benchmark and is not counted as screened.
+
 ### Feature: reaction to past events (`python/event_reaction.py`, `static/positions_analytics.js`)
 - **Reaction to Past Events** in Portfolio health shows how each holding and SPY moved on past Fed decision, CPI, jobs report and Core PCE days: typical size against a normal day, how often it closed higher, and the typical change over the next five sessions. The next release due opens first. Fewer than 6 releases show **—**.
 - Past dates (December 2024 to November 2026) are the days figures were really published, including those moved by the 2025 and 2026 government shutdowns. Later releases are added from the macro calendar once they have passed.

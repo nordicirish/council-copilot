@@ -177,6 +177,27 @@ function renderUniverseCatalysts() {
 }
 window.renderUniverseCatalysts = renderUniverseCatalysts;
 
+// Optional figures: null and missing both mean "not known", never zero.
+function _scoutNum(val) {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+}
+
+function _scoutSectorFlow(sector) {
+    return typeof window.sectorFlowFor === 'function' ? window.sectorFlowFor(sector) : null;
+}
+
+function _scoutSectorFlowHtml(sector) {
+    const f = _scoutSectorFlow(sector);
+    if (!f) return '';
+    const cls = f.flow > 0 ? 'rot-val-pos' : (f.flow < 0 ? 'rot-val-neg' : 'rot-val-neu');
+    const word = f.flow > 0 ? 'Inflow' : (f.flow < 0 ? 'Outflow' : 'Flat');
+    const num = f.flow === 0 ? '0' : `${f.flow > 0 ? '+' : '−'}${Math.abs(f.flow)}`;
+    const tip = `Sector rotation: ${f.sector} (${f.etf}) flow ${num} on a −100 to +100 scale${f.asOf ? `, as of ${f.asOf}` : ''}. Not part of the score.`;
+    return `<span class="scout-sector-flow ${cls}" title="${_rdEscHtml(tip)}">${word} ${num}</span>`;
+}
+
 function renderScoutRankingsModal() {
     const tbody = document.getElementById('scout-rankings-tbody');
     const sectorSel = document.getElementById('scout-modal-sector-filter');
@@ -189,6 +210,16 @@ function renderScoutRankingsModal() {
 
     const baseList = Array.isArray(_lastQuantScoutCandidates) ? _lastQuantScoutCandidates : [];
     const rankedAll = baseList.map((item, idx) => ({ ...item, _colabRank: idx + 1 }));
+
+    const gainingEl = document.getElementById('scout-gaining-sectors-only');
+    const flowsReady = typeof window.sectorFlowsAvailable === 'function' && window.sectorFlowsAvailable();
+    if (gainingEl) {
+        gainingEl.disabled = !flowsReady;
+        gainingEl.parentElement.title = flowsReady
+            ? 'Show only stocks whose sector has money flowing in on the Sector rotation board'
+            : 'Needs sector rotation data, which is not available right now';
+    }
+    const gainingOnly = Boolean(gainingEl && gainingEl.checked && flowsReady);
 
     if (sectorSel) {
         const prevVal = sectorSel.value || 'ALL';
@@ -213,6 +244,12 @@ function renderScoutRankingsModal() {
     const q = searchEl ? String(searchEl.value || '').trim().toLowerCase() : '';
 
     let filtered = rankedAll.filter((c) => _scoutSectorMatches(c.sector || 'Other', activeSector));
+    if (gainingOnly) {
+        filtered = filtered.filter((c) => {
+            const f = _scoutSectorFlow(c.sector);
+            return Boolean(f && f.flow > 0);
+        });
+    }
     if (q) {
         filtered = filtered.filter((c) =>
             String(c.ticker || '').toLowerCase().includes(q)
@@ -244,7 +281,7 @@ function renderScoutRankingsModal() {
     }
 
     if (!shown.length) {
-        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding: 24px; color: var(--text-muted);">No candidates match the current sector or search filter.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding: 24px; color: var(--text-muted);">No candidates match the current filters.</td></tr>';
         return;
     }
 
@@ -262,6 +299,10 @@ function renderScoutRankingsModal() {
         const pead = Number.isFinite(Number(c.pead_score)) ? Number(c.pead_score).toFixed(1) : '—';
         const regime = _rdEscHtml(String(c.vol_regime || '—'));
         const adv = Number.isFinite(Number(c.adv_usd_m)) ? `$${Number(c.adv_usd_m).toFixed(0)}M` : '—';
+        const betaNum = _scoutNum(c.sp500_beta);
+        const highNum = _scoutNum(c.below_1y_high_pct);
+        const volRank = _scoutNum(c.vol_rank_pct);
+        const volRankHtml = volRank === null ? '' : `<div class="scout-vol-rank" title="20-day volatility against the stock's own past year: 0 calmest, 100 most volatile">Rank ${volRank.toFixed(0)}</div>`;
         const cluster = _rdEscHtml(String(c.cluster_label || '—'));
         const rationale = _rdEscHtml(String(c.rationale || 'No Colab notes recorded.'));
         const rawSym = String(c.ticker || '').toUpperCase();
@@ -277,14 +318,16 @@ function renderScoutRankingsModal() {
                         <strong>${sym}</strong>
                         ${watchBtnHtml}
                     </div>
-                    <span class="scout-sector-pill">${sec}</span>
+                    <span class="scout-sector-pill">${sec}</span>${_scoutSectorFlowHtml(c.sector)}
                 </td>
                 <td><span class="scout-score-pill">${score}</span></td>
                 <td style="font-family:'JetBrains Mono',monospace; white-space:nowrap;">${rs1m} / ${rs3m} / ${rs6m}</td>
                 <td style="font-family:'JetBrains Mono',monospace;">${rsi}</td>
                 <td style="font-family:'JetBrains Mono',monospace;">${corr}</td>
                 <td style="font-family:'JetBrains Mono',monospace;">${pead}</td>
-                <td>${regime}</td>
+                <td style="font-family:'JetBrains Mono',monospace;">${betaNum === null ? '—' : betaNum.toFixed(2)}</td>
+                <td style="font-family:'JetBrains Mono',monospace;">${highNum === null ? '—' : `${highNum < 0 ? '−' : ''}${Math.abs(highNum).toFixed(1)}%`}</td>
+                <td>${regime}${volRankHtml}</td>
                 <td style="font-family:'JetBrains Mono',monospace;">${adv}</td>
                 <td class="scout-notes-cell">
                     <div><span class="scout-cluster-pill">${cluster}</span></div>
@@ -1240,6 +1283,8 @@ async function launchColabJob(jobType, btnEl) {
     [dScoutModalSectorSel, dScoutModalLimitSel, dScoutModalSortSel].forEach((el) => {
         if (el) el.addEventListener('change', renderScoutRankingsModal);
     });
+    const dScoutGaining = document.getElementById('scout-gaining-sectors-only');
+    if (dScoutGaining) dScoutGaining.addEventListener('change', renderScoutRankingsModal);
     if (dScoutModalSearch) dScoutModalSearch.addEventListener('input', renderScoutRankingsModal);
     if (dScoutModalTbody) {
         dScoutModalTbody.addEventListener('click', (ev) => {

@@ -595,6 +595,9 @@ const API = {
                     rs_1m_pct: 8.2,
                     rs_3m_pct: 19.5,
                     rs_6m_pct: 22.0,
+                    sp500_beta: 0.74,
+                    below_1y_high_pct: -6.5,
+                    vol_rank_pct: 83,
                     rsi_14: 58.0,
                     corr_to_portfolio: 0.05,
                     pead_score: 0.0,
@@ -2205,6 +2208,34 @@ async function main() {
         assert.strictEqual(regnMarkedWatched, true, 'Clicking + Watch beside REGN should mark it ✓ Watching (.is-watched)');
         assert.strictEqual(filteredToBiotech, true, 'Expected Biotech sector filter to isolate REGN');
         assert.strictEqual(resetSectorOk, true, 'Expected ALL sector filter to restore both candidates');
+    });
+
+    check('Stock Finder rows: sector flow, gaining-sectors filter, and beta / from high / volatility rank', () => {
+        const rowOf = (sym) => [...scoutModalTbody.querySelectorAll('tr[data-scout-rank-row]')].find((tr) => tr.querySelector('strong').textContent === sym);
+        const cellsOf = (sym) => [...rowOf(sym).cells].map((td) => td.textContent.trim());
+        const gaining = window.document.getElementById('scout-gaining-sectors-only');
+        const pick = (on) => { gaining.checked = on; gaining.dispatchEvent(new window.Event('change', { bubbles: true })); };
+        const headCount = window.document.querySelectorAll('#scout-rankings-table thead th').length;
+        const flows = (sectors) => window.renderSectorRotationPanel({ available: true, as_of_date: '2026-12-02', sectors });
+
+        // SMCI is AI & Data, which has no row here, so it uses Technology.
+        flows([{ etf: 'XBI', sector: 'Biotech', is_thematic: true, flow_score: 20, flow_scaled: 35 }, { etf: 'XLK', sector: 'Technology', flow_score: -30 }]);
+        assert.strictEqual(rowOf('REGN').querySelector('.scout-sector-flow').textContent, 'Inflow +35');
+        const smciFlow = rowOf('SMCI').querySelector('.scout-sector-flow');
+        assert.strictEqual(smciFlow.textContent, 'Outflow −30');
+        assert(smciFlow.title.includes('Technology (XLK)') && smciFlow.title.includes('Not part of the score'), smciFlow.title);
+        assert.strictEqual(cellsOf('REGN').length, headCount);
+        assert.deepStrictEqual(cellsOf('REGN').slice(7, 9), ['0.74', '−6.5%']);
+        assert(cellsOf('REGN')[9].includes('Rank 83'));
+        assert.deepStrictEqual(cellsOf('SMCI').slice(7, 10), ['—', '—', 'NORMAL'], 'results from before this change show dashes');
+
+        pick(true);
+        assert(rowOf('REGN') && !rowOf('SMCI'), 'only sectors with inflow remain');
+        assert(rowOf('REGN').textContent.includes('#2'), 'the rank is unchanged by the filter');
+        window.renderSectorRotationPanel({ available: false, reason: 'offline' });
+        assert(gaining.disabled && rowOf('SMCI') && !rowOf('SMCI').querySelector('.scout-sector-flow'), 'without rotation data nothing is hidden');
+        pick(false);
+        window.renderSectorRotationPanel(JSON.parse(JSON.stringify(API['/api/analytics/sector_rotation'])));
     });
 
     const origQuantFetch = window.fetch;
