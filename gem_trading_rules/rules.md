@@ -577,11 +577,10 @@ This registry serves as the system-wide directory mapping all active sub-agent a
     - fetch_stocks
 - **Risk Free Rate:**
   - **Value:** 0.045
-  - **Usage:** Annualized risk-free rate for Black-Scholes GEX calculation and the Merton optimal allocation. Update quarterly.
+  - **Usage:** Annualized risk-free rate for Black-Scholes GEX calculation. Update quarterly.
   - **Used By:**
     - fetch_stocks
     - gex_engine
-    - merton_optimizer
 - **Social Velocity Zscore Min:**
   - **Value:** 2.0
   - **Usage:** Minimum social velocity Z-score for momentum confirmation (bullish_gem)
