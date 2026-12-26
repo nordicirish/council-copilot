@@ -8,6 +8,9 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: the News & Earnings Digest finds headlines again (`python/colab_workers/news_digest_worker.py`)
+- Yahoo removed the address the digest read headlines from, so recent runs found none. It now uses Yahoo's search feed and skips stories tagged only with other companies.
+
 ### Fix: Stock Finder and the News & Earnings Digest cover 500+ stocks again (`python/colab_workers/quant_scout_worker.py`, `python/colab_workers/news_digest_worker.py`, `static/research_digest.js`)
 - Wikipedia had started refusing the scan's request for the S&P 500 list, so it silently screened only its built-in list of 90 stocks plus holdings. The scan now names itself and finds the table by its contents. The digest used the same code and has the same fix.
 - If Wikipedia fails, both jobs use a public S&P 500 list on GitHub (`datasets/s-and-p-500-companies`) instead.

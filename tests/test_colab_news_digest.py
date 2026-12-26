@@ -144,6 +144,21 @@ class TestCompanyList(unittest.TestCase):
         self.assertNotIn(note, _run(inputs=inputs, llm_digester=_FakeDigester())["notes"])
 
 
+class TestHeadlineSource(unittest.TestCase):
+    def test_headlines_come_from_search_and_match_the_ticker(self):
+        stories = [
+            {"title": "About MA", "providerPublishTime": 1795999999, "relatedTickers": ["V", "MA"]},
+            {"title": "Another company", "providerPublishTime": 1795999999, "relatedTickers": ["MAT"]},
+            {"title": "No tags", "providerPublishTime": 1795999999},
+        ]
+        yf = MagicMock()
+        yf.Search.return_value.news = stories
+        with patch.dict(sys.modules, {"yfinance": yf}):
+            got = ndw._yf_headline_fetcher("MA")
+        self.assertEqual([h["title"] for h in got], ["About MA", "No tags"])
+        self.assertIsNotNone(got[0]["published"].tzinfo)
+
+
 class TestPipeline(unittest.TestCase):
     def test_stage_a_and_b_end_to_end(self):
         dig = _FakeDigester()

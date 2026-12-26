@@ -223,8 +223,11 @@ def _parse_yf_news_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def _yf_headline_fetcher(symbol: str) -> List[Dict[str, Any]]:
     import yfinance as yf
 
-    raw = yf.Ticker(symbol).news or []
-    return [h for h in (_parse_yf_news_item(x) for x in raw[:20]) if h]
+    # `Ticker.news` calls a Yahoo address that now returns 404; the search feed still works.
+    raw = yf.Search(symbol, max_results=1, news_count=20).news or []
+    # Search also matches company names, so drop stories Yahoo tags only with other tickers.
+    tagged = [x for x in raw if isinstance(x, dict) and symbol in (x.get("relatedTickers") or [symbol])]
+    return [h for h in (_parse_yf_news_item(x) for x in tagged) if h]
 
 
 def fetch_universe_headlines(
