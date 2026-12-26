@@ -8,6 +8,10 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Size Limits card on the Research page (`python/size_limits.py`)
+- Shows the largest share of your portfolio each holding's risk supports, next to its share now. It uses how much each stock swings and follows the market, not its past gains.
+- Information only: the AI Council does not see it and no rule uses it. A stock with under 120 trading days of prices gets no limit.
+
 ### The Council sees when holdings usually peak, and the buy-back checklist (`python/council_context.py`)
 - Each chat includes the usual time of the daily high and the usual drop after the morning high for your holdings. The predicted sell price and exhaustion score are left out: tested on 24 newer sessions, selling at the predicted level did no better than holding to the close.
 - If you sold a stock today and the market is open, the Trade page's buy-back checklist for it is included.

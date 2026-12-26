@@ -762,6 +762,41 @@ function _eventReactionsHtml(reactions) {
         + `<div class="empty-msg">Past two years at most: a small sample, not a forecast${asOf}</div>`;
 }
 
+function _sizeLimitsHtml(limits) {
+    const s = limits && typeof limits === 'object' ? limits : null;
+    if (!s || !s.available || !Array.isArray(s.holdings)) {
+        return `<div class="empty-msg">${_paEscHtml((s && s.reason) || 'Size limits not loaded yet')}</div>`;
+    }
+    const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+    const pct = (v, digits) => (v === null ? '—' : `${v.toFixed(digits)}%`);
+    const rows = s.holdings.map((h) => {
+        const limit = num(h.limit_pct);
+        const now = num(h.current_pct);
+        const over = now !== null && limit !== null && now > limit;
+        const result = now === null || limit === null ? '—' : (over ? `Above by ${(now - limit).toFixed(1)}` : 'Within');
+        const sessions = Number(h.sessions);
+        const short = sessions < 250 ? ` <span class="card-hint" title="Only ${sessions} trading days of prices, so this limit is less reliable">short history</span>` : '';
+        const beta = num(h.beta);
+        return `<tr><td>${_paEscHtml(h.ticker)}${short}</td><td>${pct(now, 1)}</td><td>${pct(limit, 1)}</td>`
+            + `<td class="${over ? 'risk-vol-high' : ''}">${result}</td><td>${pct(num(h.annual_volatility_pct), 0)}</td><td>${beta === null ? '—' : beta.toFixed(2)}</td></tr>`;
+    }).join('');
+    const missing = Array.isArray(s.not_measured) && s.not_measured.length
+        ? `<div class="empty-msg">Not enough price history (needs ${Number(s.min_sessions)} trading days): ${_paEscHtml(s.not_measured.join(', '))}</div>`
+        : '';
+    const noShares = s.holdings.every((h) => num(h.current_pct) === null)
+        ? '<div class="empty-msg">Your current shares need a price for every holding, your cash and a live EUR/USD rate</div>'
+        : '';
+    return `<div class="colab-tail-risk-table-wrap"><table class="colab-tail-risk-table quant-risk-table" aria-label="Size limit per holding"><thead><tr>
+            <th>Ticker</th>
+            <th title="Share of your holdings plus cash">Now</th>
+            <th title="The largest share this stock's risk supports">Limit</th>
+            <th title="Percentage points above the limit">Result</th>
+            <th title="How much the stock swings in a typical year">Swing</th>
+            <th title="How much the stock has moved for each 1% move of the S&amp;P 500 (SPY), over up to two years">Beta</th>
+        </tr></thead><tbody>${rows}</tbody></table></div>${missing}${noShares}`
+        + `<div class="empty-msg">Assumes the market earns ${num(s.market_premium_pct)}% a year above cash and a medium appetite for risk (risk aversion ${num(s.risk_aversion)}). Different assumptions move every limit up or down together. Past gains are not used. Not a trading rule, and the AI Council does not see it.</div>`;
+}
+
 function renderQuantAnalyticsPanel(analytics, backtest) {
     const panel = document.getElementById('analytics-quant-panel');
     const data = analytics && typeof analytics === 'object' ? analytics : {};
@@ -772,6 +807,8 @@ function renderQuantAnalyticsPanel(analytics, backtest) {
         updateVolatilityRegimePill({ precomputed_analytics: data });
     }
     renderPortfolioCommandStrip(data);
+    const sizeLimitsBody = document.getElementById('research-size-limits-body');
+    if (sizeLimitsBody) sizeLimitsBody.innerHTML = _sizeLimitsHtml(data.size_limits);
     if (!panel) return;
     const regime = data.regime && typeof data.regime === 'object' ? data.regime : {};
     const perm = regime.strategy_permissibility && typeof regime.strategy_permissibility === 'object'

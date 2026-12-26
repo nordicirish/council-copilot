@@ -103,6 +103,13 @@ const API = {
     '/api/alert_sentinel': { enabled: false, provider: 'gemini_free', interval_sec: 600, model_chain: ['gemini-2.5-flash-lite'], api_key_configured: true, last_run: { model_used: 'gemini-2.0-flash-lite', fallback_count: 1 } },
     '/api/proposals': { status: 'success', proposals: [] },
     '/api/analytics': {
+        size_limits: {
+            available: true, market_premium_pct: 5, risk_aversion: 3, min_sessions: 120, not_measured: ['NEW'],
+            holdings: [
+                { ticker: 'NVDA', current_pct: 40, limit_pct: 15.9, beta: 1.72, annual_volatility_pct: 42, sessions: 500 },
+                { ticker: 'AMD', current_pct: null, limit_pct: 11.3, beta: 1.66, annual_volatility_pct: 49, sessions: 174 },
+            ],
+        },
         event_reactions: {
             available: true,
             as_of: '2026-11-24',
@@ -4365,6 +4372,18 @@ async function main() {
             assert(!armBtns.some((t) => t.includes('PLTR')), `equal-to-spot target must not arm, got ${JSON.stringify(armBtns)}`);
             assert.strictEqual(dirStale, null, 'explicit null backend direction_hint must refuse to arm');
             assert.strictEqual(dirEqual, null, 'equal spot/target must refuse to arm');
+        });
+
+        const sizeTxt = () => window.document.getElementById('research-size-limits-body').textContent;
+        window.renderQuantAnalyticsPanel(API['/api/analytics'], null);
+        const sizeLoaded = sizeTxt();
+        window.renderQuantAnalyticsPanel({ size_limits: { available: false, reason: 'No <b>prices</b>' } }, null);
+        const sizeMissing = sizeTxt();
+        check('Size Limits card: over-limit, unknown share, short history and unavailable states', () => {
+            assert(sizeLoaded.includes('Above by 24.1') && sizeLoaded.includes('40.0%'), sizeLoaded);
+            assert(sizeLoaded.includes('AMD short history—11.3%—'), sizeLoaded);
+            assert(sizeLoaded.includes('(needs 120 trading days): NEW') && sizeLoaded.includes('the AI Council does not see it'), sizeLoaded);
+            assert.strictEqual(sizeMissing, 'No <b>prices</b>');
         });
 
         // 4. Portfolio Risk metrics (F-13), Analytics Failure + Retry (F-08), Today's Brief multi-peak + overflow (F-15), gemPrompt (F-16)

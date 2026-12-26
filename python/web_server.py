@@ -100,6 +100,7 @@ import buyback_check
 import council_context
 import chart_terminal
 import rules_publisher
+import size_limits
 import target_tuner
 from portfolio_proposals import (
     PROPOSAL_STORE,
@@ -702,6 +703,16 @@ def _with_portfolio_risk(analytics: Dict[str, Any]) -> Dict[str, Any]:
         framework.log(f"[System Warning] Portfolio risk failed: {redact_secrets(str(e))}")
         risk = {"available": False, "reason": "Calculation failed."}
     return {**analytics, "portfolio_risk": risk}
+
+
+def _size_limits(positions: Any, ssot: Any, fx: Any) -> Dict[str, Any]:
+    """Merton size limits for the Research page only (Owner decision 2026-12-26): never sent to the Council."""
+    try:
+        import fetch_stocks
+        return size_limits.compute_size_limits(positions, fetch_stocks.cache.history, size_limits.cash_in_usd(ssot, fx))
+    except Exception as e:
+        framework.log(f"[System Warning] Size limits failed: {redact_secrets(str(e))}")
+        return {"available": False, "reason": "Calculation failed."}
 
 
 def _with_event_reactions(analytics: Dict[str, Any], next_event_only: bool = False) -> Dict[str, Any]:
@@ -3779,7 +3790,9 @@ def _maybe_record_regime_hmm_alert(analytics_bundle: Dict[str, Any]) -> None:
 @app.get("/api/analytics")
 def get_precomputed_analytics():
     """Read-only deterministic Regime, Veto, Mandate, and Trim Sizer analytics."""
-    bundle = _with_event_reactions(_with_portfolio_risk(ANALYTICS_ENGINE.evaluate(*_load_live_analytics_context())))
+    context = _load_live_analytics_context()
+    bundle = _with_event_reactions(_with_portfolio_risk(ANALYTICS_ENGINE.evaluate(*context)))
+    bundle["size_limits"] = _size_limits(bundle.get("positions"), context[1], context[2])
     _maybe_record_regime_hmm_alert(bundle)
     return bundle
 

@@ -248,6 +248,14 @@ function buildDemoApi() {
                     ],
                 },
             },
+            size_limits: {
+                available: true, as_of: '2026-12-08', market_premium_pct: 5, risk_aversion: 3, min_sessions: 120, not_measured: [],
+                holdings: [
+                    { ticker: 'PLTR', current_pct: 24.1, limit_pct: 7.6, beta: 1.58, annual_volatility_pct: 59, sessions: 500 },
+                    { ticker: 'NVDA', current_pct: 27.2, limit_pct: 15.9, beta: 1.72, annual_volatility_pct: 42, sessions: 500 },
+                    { ticker: 'AMD', current_pct: 10.5, limit_pct: 11.3, beta: 1.66, annual_volatility_pct: 49, sessions: 500 },
+                ],
+            },
             portfolio_risk: {
                 available: true, as_of: '2026-12-08', annual_volatility_pct: 38.2, average_correlation: 0.61, sp500_beta: 1.65, worst_1y_fall: { pct: -32.4, sessions: 251 },
                 holdings: [
