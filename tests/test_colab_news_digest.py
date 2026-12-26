@@ -147,20 +147,20 @@ class TestCompanyList(unittest.TestCase):
 
 class TestModelLoading(unittest.TestCase):
     def test_nothing_is_installed_without_a_suitable_gpu(self):
-        with patch.object(ndw.subprocess, "run") as run, patch.object(ndw, "_gpu_mem_gb", return_value=0.0):
+        with patch.object(ndw, "_ensure_bitsandbytes") as install, patch.object(ndw, "_gpu_mem_gb", return_value=0.0):
             self.assertFalse(ndw.BatchedLlmDigester([]).available)
             _run()
-        run.assert_not_called()
+        install.assert_not_called()
 
     def test_missing_package_is_installed_and_a_load_error_reaches_the_notes(self):
         transformers = MagicMock()
         transformers.AutoTokenizer.from_pretrained.side_effect = OSError("model not reachable")
         with patch.object(ndw.importlib.util, "find_spec", return_value=None), \
-                patch.object(ndw.subprocess, "run") as run, \
+                patch.object(ndw, "subprocess") as sub, \
                 patch.object(ndw, "_gpu_mem_gb", return_value=15.0), \
                 patch.dict(sys.modules, {"torch": MagicMock(), "transformers": transformers}):
             notes = _run()["notes"]
-        self.assertEqual(run.call_args[0][0][-1], "bitsandbytes")
+        self.assertEqual(sub.run.call_args[0][0][-1], "bitsandbytes")
         self.assertIn("model not reachable", notes)
 
 
