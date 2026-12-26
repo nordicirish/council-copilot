@@ -113,7 +113,7 @@
 - [ENH_116](rules_reference.md#enh_116): MACRO_YIELD_CATALYST_VERIFICATION
 - [ENH_117](rules_reference.md#enh_117): DILUTION_RESISTANCE_WALL
 - [ENH_118](rules_reference.md#enh_118): OVERNIGHT_GAP_RISK_LIQUIDITY_GATE
-- [ENH_118_B](rules_reference.md#enh_118_b): MERTON_SIZING_INTEGRATION_AND_HEDGING_DEMAND
+- [ENH_118_B](rules_reference.md#enh_118_b): RISK_VETO_SUPREMACY_OVER_MERTON_WEIGHTS
 - [ENH_119](rules_reference.md#enh_119): Maximum Stop Distance
 - [ENH_121](rules_reference.md#enh_121): GEOPOLITICAL_ENERGY_TRANSMISSION_SENTRY
 - [ENH_232](rules_reference.md#enh_232): BROKER_LATENCY_LIMIT_SWEEP

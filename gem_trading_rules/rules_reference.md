@@ -1370,13 +1370,9 @@
 - **Cross-Reference:** `rule_enforcer_engine.md`, `execution.md`.
 
 <a name="enh_118_b"></a>
-## [ENH_118_B] MERTON_SIZING_INTEGRATION_AND_HEDGING_DEMAND
+## [ENH_118_B] RISK_VETO_SUPREMACY_OVER_MERTON_WEIGHTS
 - **Status:** ACTIVE
 - **Supremacy Clause:** Merton Optimization is derived from mathematical variance/covariance over a 500-day lookback. It is fundamentally unaware of intraday microstructure or structural failure. Therefore, **Structural and Risk Vetoes possess Absolute Execution Supremacy over theoretical Merton weights.** If an asset triggers a macro veto (VIX > 20), an SSR drop (>10%), or SHORT_GAMMA degradation, the Merton weight MUST be ignored and defensive trim directives emitted in the EXECUTION_PAYLOAD.
-- **Conviction Ceiling:** The theoretical Merton Optimal Weight acts as a mathematical ceiling for swing trades. No single swing tranche may exceed the Merton Optimal Weight by more than +25% unless explicitly overridden by a verified Phase 3 / $50M Catalyst.
-- **Intertemporal Hedging Demand (Stable vs High Beta):** Following Merton's continuous-time models, optimal allocation incorporates a hedging component against macro state variables (e.g., interest rate shocks, VIX spikes).
-  - **Stable Stocks (Low Correlation to Macro Shocks):** Can be allocated up to 100% of their Merton weight in volatile regimes as a volatility hedge.
-  - **High Beta Swing Trades:** Must be dynamically scaled down from their baseline Merton weight using the `merton_hedging_modifier` if the underlying macro state (e.g., VIX > 15) is unstable. High Beta stocks provide zero hedging utility and act purely as myopic momentum vehicles.
 
 <a name="enh_119"></a>
 ## [ENH_119] MAXIMUM STOP DISTANCE
