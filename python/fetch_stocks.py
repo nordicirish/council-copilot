@@ -7250,14 +7250,6 @@ def get_ssot_json_payload():
     return sanitize_json_payload(get_global_state_snapshot())
 
 
-def compute_merton_allocation(gamma=3.0, r=thresholds.RISK_FREE_RATE):
-    try:
-        from merton_optimizer import compute_merton_from_history
-    except ImportError:
-        from python.merton_optimizer import compute_merton_from_history
-    return compute_merton_from_history(cache.history, ALL_TICKERS, gamma=gamma, r=r)
-
-
 def resolve_held_and_watched(service: Optional[Any] = None) -> tuple[set, Optional[str]]:
     """
     Retrieves held and watched tickers from the persistence service.
@@ -7351,7 +7343,6 @@ def build_daemon_final_output(
         filtered_scouts = scout_data[:SCOUT_LIMIT]
         final_tickers = non_scout_data + filtered_scouts
 
-    merton_alloc = compute_merton_allocation() if authoritative_state_error is None else {}
     snapshot_utc = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
     if authoritative_state_error is not None:
@@ -7374,7 +7365,6 @@ def build_daemon_final_output(
             "qualitative_grounding": cache.qualitative_grounding,
             "local_storage_state": None,
             "trade_lessons": supplemental_lessons,
-            "merton_optimal_allocation": {},
         }
     else:
         return {
@@ -7394,7 +7384,6 @@ def build_daemon_final_output(
             "qualitative_grounding": cache.qualitative_grounding,
             "local_storage_state": supplemental_ssot if supplemental_ssot is not None else {},
             "trade_lessons": supplemental_lessons,
-            "merton_optimal_allocation": merton_alloc,
         }
 
 

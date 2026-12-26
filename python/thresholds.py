@@ -25,7 +25,7 @@ TREND_SCORE_DOWN_THRESHOLD = -3
 RVOL_CONFIRMATION = 1.5
 VWAP_EXECUTION_BLOCK = 3.0          # |distance from VWAP|, %
 
-RISK_FREE_RATE = 0.045              # annual; Black-Scholes GEX and the Merton allocation
+RISK_FREE_RATE = 0.045              # annual; Black-Scholes GEX
 MACRO_CALENDAR_TIER1_HOURS = 24     # hours before Tier-1 macro release (ENH_47 full sizing dampener)
 
 # Rule checks the code enforces (rules_reference.md > Rule Check Thresholds). Percentages are

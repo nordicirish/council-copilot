@@ -3,7 +3,7 @@ Unit & Integration Tests for Offline Colab Calibration & Stage D Refactoring:
 - colab_calibration export (zero-secret), fail-closed validation, atomic import & status
 - peak_predictor integration with Colab priors (fallback + enrichment)
 - FastAPI /api/calibration/export, /api/calibration/import (200/422), /api/calibration/status
-- Extracted chat_payload_parser and merton_optimizer modules (+ memoization)
+- Extracted chat_payload_parser module
 - Retired scratch/master_trading_knowledge.md generation no-op
 """
 
@@ -17,7 +17,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
-import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
@@ -25,7 +24,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 import chat_payload_parser
 import colab_calibration
 import fetch_stocks
-import merton_optimizer
 import peak_predictor
 import web_server
 
@@ -223,19 +221,6 @@ class TestColabCalibrationAndStageD(unittest.TestCase):
         self.assertEqual(slim[0]["freshness"], "UNAVAILABLE")
         self.assertIsNotNone(chat_payload_parser.is_halted_execution_payload(json.dumps({"runtime_flags": {"halt_active": True}})))
         self.assertIs(web_server._is_halted_execution_payload, chat_payload_parser.is_halted_execution_payload)
-
-        dates = pd.date_range("2026-10-01", periods=30, freq="B")
-        rng = np.random.default_rng(7)
-        hist = {
-            "AAPL": pd.DataFrame({"Close": 100.0 * np.cumprod(1.0 + rng.normal(0.001, 0.015, 30))}, index=dates),
-            "MSFT": pd.DataFrame({"Close": 200.0 * np.cumprod(1.0 + rng.normal(0.001, 0.012, 30))}, index=dates),
-        }
-        res1 = merton_optimizer.compute_merton_from_history(hist, ["AAPL", "MSFT"], gamma=3.0, r=0.04)
-        self.assertEqual(res1["status"], "success")
-        self.assertAlmostEqual(sum(res1["normalized_long_only_weights"].values()), 1.0, places=5)
-        with patch.object(merton_optimizer.np.linalg, "solve", side_effect=AssertionError("Must hit cache")) as _:
-            res2 = merton_optimizer.compute_merton_from_history(hist, ["AAPL", "MSFT"], gamma=3.0, r=0.04)
-        self.assertEqual(res1, res2)
 
         self.assertFalse(os.path.exists("scratch"))
         fetch_stocks.compile_master_document()

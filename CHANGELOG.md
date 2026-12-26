@@ -8,6 +8,9 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Removed: the old Merton allocation (`python/merton_optimizer.py`)
+- It ran on every update but nothing used it, and its weights were unusable. The Size Limits card replaces it.
+
 ### Size Limits card on the Research page (`python/size_limits.py`)
 - Shows the largest share of your portfolio each holding's risk supports, next to its share now. It uses how much each stock swings and follows the market, not its past gains.
 - Information only: the AI Council does not see it and no rule uses it. A stock with under 120 trading days of prices gets no limit.
