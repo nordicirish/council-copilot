@@ -8,8 +8,17 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### News summaries on the Today page (`static/research_digest.js`, `static/index.html`, `static/styles.css`)
+- The digest block is now called **News summaries**. It lists your holdings and watchlist first, then the strongest written summaries from other stocks, with a **Show all** button.
+
+### Fix: the News & Earnings Digest writes summaries again (`python/colab_workers/news_digest_worker.py`)
+- The cloud machines lack `bitsandbytes`, which the AI model needs, so it never loaded. The job now installs it, turns off the model's "thinking" text, and gives the reason in its notes if the model still can't load.
+
+### News & Earnings Digest switches to a T4 machine when no L4 is free (`python/colab_jobs.py`)
+- Only when Google refuses the L4 before any work starts; any other failure is reported as before.
+
 ### Fix: the News & Earnings Digest finds headlines again (`python/colab_workers/news_digest_worker.py`)
-- Yahoo removed the address the digest read headlines from, so recent runs found none. It now uses Yahoo's search feed and skips stories tagged only with other companies.
+- Yahoo removed the address the digest read headlines from, so recent runs found none. It now uses Yahoo's search feed, keeps only headlines that name the company, and tells the AI model which company to write about.
 
 ### Fix: Stock Finder and the News & Earnings Digest cover 500+ stocks again (`python/colab_workers/quant_scout_worker.py`, `python/colab_workers/news_digest_worker.py`, `static/research_digest.js`)
 - Wikipedia had started refusing the scan's request for the S&P 500 list, so it silently screened only its built-in list of 90 stocks plus holdings. The scan now names itself and finds the table by its contents. The digest used the same code and has the same fix.

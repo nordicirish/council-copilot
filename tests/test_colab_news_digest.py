@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
@@ -144,19 +145,66 @@ class TestCompanyList(unittest.TestCase):
         self.assertNotIn(note, _run(inputs=inputs, llm_digester=_FakeDigester())["notes"])
 
 
+class TestModelLoading(unittest.TestCase):
+    def test_nothing_is_installed_without_a_suitable_gpu(self):
+        with patch.object(ndw.subprocess, "run") as run, patch.object(ndw, "_gpu_mem_gb", return_value=0.0):
+            self.assertFalse(ndw.BatchedLlmDigester([]).available)
+            _run()
+        run.assert_not_called()
+
+    def test_missing_package_is_installed_and_a_load_error_reaches_the_notes(self):
+        transformers = MagicMock()
+        transformers.AutoTokenizer.from_pretrained.side_effect = OSError("model not reachable")
+        with patch.object(ndw.importlib.util, "find_spec", return_value=None), \
+                patch.object(ndw.subprocess, "run") as run, \
+                patch.object(ndw, "_gpu_mem_gb", return_value=15.0), \
+                patch.dict(sys.modules, {"torch": MagicMock(), "transformers": transformers}):
+            notes = _run()["notes"]
+        self.assertEqual(run.call_args[0][0][-1], "bitsandbytes")
+        self.assertIn("model not reachable", notes)
+
+
 class TestHeadlineSource(unittest.TestCase):
     def test_headlines_come_from_search_and_match_the_ticker(self):
         stories = [
-            {"title": "About MA", "providerPublishTime": 1795999999, "relatedTickers": ["V", "MA"]},
+            {"title": "What Mastercard (MA) Doubters Overlooked", "providerPublishTime": 1795999999, "relatedTickers": ["V", "MA"]},
             {"title": "Another company", "providerPublishTime": 1795999999, "relatedTickers": ["MAT"]},
-            {"title": "No tags", "providerPublishTime": 1795999999},
+            {"title": "Mastercard signs a deal", "providerPublishTime": 1795999999},
+            {"title": "Visa jumps on earnings", "providerPublishTime": 1795999999, "relatedTickers": ["V", "MA"]},
         ]
         yf = MagicMock()
         yf.Search.return_value.news = stories
+        yf.Search.return_value.quotes = [{"symbol": "MA", "longname": "Mastercard Incorporated"}]
         with patch.dict(sys.modules, {"yfinance": yf}):
             got = ndw._yf_headline_fetcher("MA")
-        self.assertEqual([h["title"] for h in got], ["About MA", "No tags"])
+        self.assertEqual([h["title"] for h in got], ["What Mastercard (MA) Doubters Overlooked", "Mastercard signs a deal"])
+        self.assertEqual(got[0]["company"], "Mastercard Incorporated")
         self.assertIsNotNone(got[0]["published"].tzinfo)
+
+
+    def test_headline_must_name_the_company(self):
+        cases = [
+            ("Axon Is Down 21.8% in 2026 While Motorola Gained 49.3%.", "MSI", "Motorola Solutions, Inc.", True),
+            ("Ondas Soars 10% and Confirms Army Contract", "UMAC", "Unusual Machines, Inc.", False),
+            ("Dominion or Bank of America: Only One Gets My Money", "BAC", "Bank of America Corporation", True),
+            ("Regional bank stocks slide", "BAC", "Bank of America Corporation", False),
+            ("Apple, Google and Meta cash flow", "GOOG", "Alphabet Inc.", True),
+            ("AT&T or Verizon?", "T", "AT&T Inc.", True),
+            ("Net Worth Floridians", "NET", "Cloudflare, Inc.", False),
+            ("Why Ford Motor (F) Outpaced the Market", "F", "Ford Motor Company", True),
+            ("Berkshire Hathaway (BRK-B) Keeps Cash", "BRK-B", "", True),
+            ("How Many Shares of Cummins or A. O. Smith Pay $1,000?", "AOS", "A.O. Smith Corporation", True),
+        ]
+        for title, sym, company, expected in cases:
+            self.assertIs(ndw.names_company(title, sym, company), expected, (sym, title))
+
+    def test_model_is_told_which_company_to_write_about(self):
+        dig = _FakeDigester()
+        fetch = lambda s: [{**h, "company": f"{s} <b>Corp"} for h in _headline_fetcher(s)]  # noqa: E731
+        _run(llm_digester=dig, headline_fetcher=fetch)
+        system, user = dig.calls[0][0]
+        self.assertIn("never credit it with another company's", system["content"])
+        self.assertIn("Company: NVDA", user["content"])
 
 
 class TestPipeline(unittest.TestCase):
@@ -356,6 +404,29 @@ class TestJobsAndEgress(unittest.TestCase):
         return colab_jobs.ColabJobManager(cache_dir=self.td, service_provider=lambda: svc,
                                           config_loader=lambda: colab_mcp_client.ColabMCPConfig(mode="stdio"),
                                           client_factory=lambda cfg: MagicMock())
+
+    def test_t4_is_used_only_when_no_l4_is_free(self):
+        no_l4 = ("Colab CLI execution failed: ColabRequestError: Failed to issue request POST \n"
+                 "https://colab.research.google.com/tun/m/assign?nbh=x&variant=GPU&accelerator=L4: Service \nUnavailable")
+        for error, machines, status in ((no_l4, ["L4", "T4"], "succeeded"), ("worker crashed", ["L4"], "failed")):
+            used = []
+
+            class _Client:
+                def execute_python_script_sync(self, _src, _inputs, accelerator="CPU"):
+                    used.append(accelerator)
+                    if accelerator == "L4":
+                        raise RuntimeError(error)
+                    return _valid_artifact()
+
+            mgr = colab_jobs.ColabJobManager(cache_dir=self.td, service_provider=lambda: _Svc(),
+                                             config_loader=lambda: colab_mcp_client.ColabMCPConfig(mode="stdio"),
+                                             client_factory=lambda cfg: _Client(), worker_loader=lambda _jt: "print(1)")
+            job_id = mgr.submit_job("news_digest")["job_id"]
+            deadline = time.monotonic() + 10
+            while mgr.get_job(job_id)["status"] not in {"succeeded", "failed"} and time.monotonic() < deadline:
+                time.sleep(0.02)
+            job = mgr.get_job(job_id)
+            self.assertEqual((used, job["status"], job["accelerator"]), (machines, status, machines[-1]))
 
     def _stale_bundle(self, service=None, live_prices=None):
         # Bundle symbols as export_colab_bundle builds them: holdings, watchlist, then every

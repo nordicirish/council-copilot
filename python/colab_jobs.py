@@ -142,6 +142,7 @@ JOB_SPEC: Dict[str, Dict[str, Any]] = {
     "news_digest": {
         "artifact_type": "news_digest",
         "default_accelerator": "L4",
+        "fallback_accelerator": "T4",  # used only when Colab has no L4 free
         "worker_filename": "news_digest_worker.py",
         "label": "News & Earnings Digest (500+)",
         "description": "500+ ticker FinBERT headline scan + 4-bit open-weight LLM digest of top movers & earnings reporters",
@@ -153,6 +154,12 @@ NEWS_DIGEST_LLM_MODELS = frozenset({"google/gemma-4-26b-a4b-it", "google/gemma-4
 JOB_TYPE_TO_ARTIFACT: Dict[str, str] = {
     k: v["artifact_type"] for k, v in JOB_SPEC.items()
 }
+
+
+def _machine_unavailable(exc: BaseException) -> bool:
+    """True when Colab refused to hand out the requested machine, so no work was done."""
+    text = " ".join(unwrap_exception_message(exc).split()).lower()
+    return "/assign?" in text and text.rstrip(". ").endswith("service unavailable")
 
 
 class ColabJobConflictError(RuntimeError):
@@ -490,12 +497,18 @@ class ColabJobManager:
                     extra_kwargs["status_callback"] = lambda msg: self._update_job(job_id, progress=msg)
                 if "connect_url_callback" in exec_sig.parameters:
                     extra_kwargs["connect_url_callback"] = lambda url: self._update_job(job_id, connect_url=url)
-                result_payload = exec_fn(
-                    script_source,
-                    job_inputs,
-                    accelerator=accelerator,
-                    **extra_kwargs,
-                )
+                try:
+                    result_payload = exec_fn(script_source, job_inputs, accelerator=accelerator, **extra_kwargs)
+                except Exception as exc:
+                    fallback = spec.get("fallback_accelerator")
+                    if not fallback or not _machine_unavailable(exc):
+                        raise
+                    self._update_job(
+                        job_id,
+                        accelerator=fallback,
+                        progress=f"No {accelerator} machine is free; using {fallback} instead",
+                    )
+                    result_payload = exec_fn(script_source, job_inputs, accelerator=fallback, **extra_kwargs)
                 self._update_job(
                     job_id,
                     progress="Validating and saving Colab results",
