@@ -6520,6 +6520,10 @@ def apply_background_heavy_market_data_results(
     )
 
 
+def _count_historical_applied(audit: List[Tuple[WorkResult, bool, str]]) -> int:
+    return sum(1 for res, ok, _ in audit if ok and res.key.work_type == WorkType.HISTORICAL_DATA.value)
+
+
 def coordinate_heavy_market_data_cycle(
     symbols: Sequence[str],
     tickers_obj: Optional[Dict[str, Any]] = None,
@@ -6544,9 +6548,7 @@ def coordinate_heavy_market_data_cycle(
         coordinator=coordinator,
         applicator=applicator,
     )
-    historical_applied = sum(
-        1 for res, ok, _ in audit if ok and res.key.work_type == WorkType.HISTORICAL_DATA.value
-    )
+    historical_applied = _count_historical_applied(audit)
     gex_applied = sum(
         1 for res, ok, _ in audit if ok and res.key.work_type == WorkType.OPTIONS_GEX.value
     )
@@ -7585,7 +7587,8 @@ def run_daemon():
 
             # Drain completed heavy options/GEX results BEFORE coordinate_market_data_cycle()
             # updates cache spot prices/timestamps, preserving exact spot snapshot alignment.
-            apply_background_heavy_market_data_results(
+            # This also takes finished price history, so its count must reach needs_save below.
+            pre_tick_audit = apply_background_heavy_market_data_results(
                 now_ny=ny_now,
                 coordinator=daemon_heavy_coord,
                 applicator=daemon_heavy_app,
@@ -7648,7 +7651,7 @@ def run_daemon():
                 'VIXY': {'price': None, 'gap': 0.0, 'status': 'UNAVAILABLE'}
             }
 
-            needs_save = bool(heavy_stats.get("historical_applied", 0) > 0)
+            needs_save = _count_historical_applied(pre_tick_audit) + heavy_stats.get("historical_applied", 0) > 0
             cur_vix_p, cur_vol_regime, cur_vixy_roc = get_macro_telemetry_context()
 
             for i, sym in enumerate(ALL_TICKERS):

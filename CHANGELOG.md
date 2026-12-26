@@ -8,6 +8,9 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: daily price history is saved to disk again (`python/fetch_stocks.py`)
+- Since 24 November the update loop collected finished price history in an earlier step without counting it, so `cache/daily_history_cache.json` was almost never saved and the app started with old prices. Both steps are now counted.
+
 ### Feature: sector flow and risk figures in Stock Finder (`static/research_digest.js`, `static/sector_rotation.js`, `python/colab_workers/quant_scout_worker.py`)
 - Each Stock Finder row shows its sector's current money flow from the Sector rotation board, and **Gaining sectors only** hides stocks in other sectors. A theme without its own row uses its parent sector.
 - New **Beta** and **From high** columns and a volatility rank, calculated in the cloud job with the same definitions as Portfolio health. Results from earlier runs show **—** until the next scan.

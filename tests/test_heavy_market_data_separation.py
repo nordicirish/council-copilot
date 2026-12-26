@@ -1156,6 +1156,54 @@ class TestStage223LifecycleAtomicityAndDaemonIntegration(_HeavyMarketDataTestBas
         self.assertNotIn(0.5, sleep_calls)
 
 
+    def test_21_history_that_finishes_between_cycles_is_saved_to_disk(self):
+        class _StopLoop(BaseException):
+            pass
+
+        class _Ticker:
+            ticker = "AAPL"
+            options = []
+            fast_info = SimpleNamespace(regular_market_previous_close=200.0)
+
+            def history(self, **_kwargs):
+                return _make_sample_history_df(days=220, end_date=datetime.now(NY_TZ))
+
+        real_sleep = time.sleep
+
+        def _sleep(secs):
+            if secs >= 0.1:  # the loop's own pause; shorter ones are _wait_until polling
+                raise _StopLoop()
+            real_sleep(secs)
+
+        saved = []
+        with _isolated_all_coordinators() as (heavy_coord, _, _, _, _, _):
+            with contextlib.ExitStack() as stack:
+                for name, kwargs in (
+                    ("ALL_TICKERS", {"new": ["AAPL"]}),
+                    ("TICKERS", {"new": ["AAPL"]}),
+                    ("MACRO_TICKERS", {"new": []}),
+                    ("_load_ssot_tickers", {"return_value": ["AAPL"]}),
+                    ("_load_macro_tickers", {"return_value": []}),
+                    ("get_market_status", {"return_value": "OPEN"}),
+                    ("resolve_held_and_watched", {"return_value": (set(), None)}),
+                    ("get_macro_telemetry_context", {"return_value": (18.0, "NORMAL", 0.0)}),
+                    ("enqueue_news_grounding", {}),
+                    # First step of every cycle: let the startup download finish before results are collected.
+                    ("apply_background_intelligence_results", {"side_effect": lambda **_k: _wait_workers_idle(heavy_coord)}),
+                    ("coordinate_market_data_cycle", {"return_value": {"applied_count": 0}}),
+                    ("build_daemon_final_output", {"return_value": {"tickers": []}}),
+                    ("update_global_state_snapshot", {}),
+                    ("get_global_state_snapshot", {"return_value": {}}),
+                ):
+                    stack.enter_context(patch.object(fs, name, **kwargs))
+                stack.enter_context(patch.object(fs.yf, "Ticker", return_value=_Ticker()))
+                stack.enter_context(patch.object(fs.cache, "save_to_disk", side_effect=lambda *_a: saved.append(sorted(fs.cache.history))))
+                stack.enter_context(patch.object(fs.t_time, "sleep", side_effect=_sleep))
+                with contextlib.suppress(_StopLoop):
+                    fs.run_daemon()
+        self.assertEqual(saved, [["AAPL"]])
+
+
 class TestStage223Finding1GexCalculationIntegrity(_HeavyMarketDataTestBase):
     def test_f1_01_valid_mathematical_zero_remains_valid_zero(self):
         # Balanced option inventory where calls and puts cancel exactly
