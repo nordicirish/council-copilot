@@ -2,7 +2,7 @@
 
 **A local, human-supervised quantitative trading dashboard and multi-agent Investment Decision Council powered by deterministic Python analytics, local Antigravity App Agents (`agy.exe`), and optional Google Colab MCP GPU compute.**
 
-Repository: [`nordicirish/gemini_cli_subagent_system`](https://github.com/nordicirish/gemini_cli_subagent_system)
+Repository: [`nordicirish/council-copilot`](https://github.com/nordicirish/council-copilot)
 
 ---
 
@@ -69,8 +69,8 @@ Council Copilot combines fast, deterministic Python market analytics on loopback
 
 ```powershell
 # 1. Clone and enter workspace
-git clone https://github.com/nordicirish/gemini_cli_subagent_system
-cd gemini_cli_subagent_system
+git clone https://github.com/nordicirish/council-copilot
+cd council-copilot
 
 # 2. Install Python dependencies (and Antigravity sidecar config if desired)
 powershell -ExecutionPolicy Bypass -File install.ps1
