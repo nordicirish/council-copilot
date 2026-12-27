@@ -1,4 +1,4 @@
-# GEM Investment Portfolio Agent Framework
+# Council Copilot
 
 **A local, human-supervised quantitative trading dashboard and multi-agent Investment Decision Council powered by deterministic Python analytics, local Antigravity App Agents (`agy.exe`), and optional Google Colab MCP GPU compute.**
 
@@ -9,7 +9,7 @@ Repository: [`nordicirish/gemini_cli_subagent_system`](https://github.com/nordic
 ## Showcase
 
 <p align="center">
-  <img src="docs/images/ui-today.png" alt="GEM dashboard — Today view" width="48%">
+  <img src="docs/images/ui-today.png" alt="Council Copilot — Today view" width="48%">
   <img src="docs/images/ui-ai-council-docked.png" alt="AI Council docked beside the live table" width="48%">
 </p>
 <p align="center">
@@ -23,7 +23,7 @@ Repository: [`nordicirish/gemini_cli_subagent_system`](https://github.com/nordic
 
 ## Architecture Overview
 
-GEM combines fast, deterministic Python market analytics on loopback `127.0.0.1:8000` with structured multi-agent deliberation routed through the local Antigravity desktop runtime (`agy.exe`) and zero-secret asynchronous GPU offload via Google Colab MCP:
+Council Copilot combines fast, deterministic Python market analytics on loopback `127.0.0.1:8000` with structured multi-agent deliberation routed through the local Antigravity desktop runtime (`agy.exe`) and zero-secret asynchronous GPU offload via Google Colab MCP:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐

@@ -1275,13 +1275,13 @@ const ModernChat = {
                 summary.style.fontWeight = '700';
                 summary.style.color = 'var(--text-secondary)';
                 summary.style.letterSpacing = '0.5px';
-                summary.textContent = '🏛️ Gemini Gem Council Debate (Hidden)';
+                summary.textContent = '🏛️ Council Copilot Debate (Hidden)';
                 details.appendChild(summary);
 
                 details.addEventListener('toggle', () => {
                     summary.textContent = details.open 
-                        ? '🏛️ Gemini Gem Council Debate' 
-                        : '🏛️ Gemini Gem Council Debate (Hidden)';
+                        ? '🏛️ Council Copilot Debate' 
+                        : '🏛️ Council Copilot Debate (Hidden)';
                 });
                 
                 const contentDiv = document.createElement('div');
@@ -1577,7 +1577,7 @@ const ModernChat = {
         pill.className = `verdict-pill ${sm.cls}`;
         pill.setAttribute('data-reco-status', statusKey);
         pill.textContent = `Council: ${sm.label}`;
-        pill.title = `${recoMeta.status_reason || sm.label}. Advisory only — GEM does not place broker orders.`;
+        pill.title = `${recoMeta.status_reason || sm.label}. Advisory only — Council Copilot does not place broker orders.`;
         bar.appendChild(pill);
 
         const note = document.createElement('span');
@@ -1844,7 +1844,7 @@ const ModernChat = {
                 : verdict === 'REJECT' ? 'verdict-reject'
                 : 'verdict-neutral';
             pill.className = `verdict-pill ${vClass}`;
-            // Always label the verdict as advisory: "EXECUTE" must never read as "GEM executed a trade".
+            // Always label the verdict as advisory: "EXECUTE" must never read as "Council Copilot executed a trade".
             const friendlyVerdict = {
                 EXECUTE: 'Actionable setup',
                 HOLD: 'Hold',
@@ -1853,7 +1853,7 @@ const ModernChat = {
             pill.textContent = verdict ? `AI Advisory: ${friendlyVerdict}` : 'Council response';
             if (verdict) {
                 pill.setAttribute('data-verdict', verdict);
-                pill.title = `Council verdict: ${verdict}. Advisory only — GEM does not place broker orders.`;
+                pill.title = `Council verdict: ${verdict}. Advisory only — Council Copilot does not place broker orders.`;
             }
             bar.appendChild(pill);
             if (verdict) {

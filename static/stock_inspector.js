@@ -62,7 +62,7 @@ function _renderChartInspector(symbol) {
     if (rsi !== null) sigDrivers.push(`RSI ${rsi.toFixed(0)}`);
     if (gex !== null) sigDrivers.push(`GEX ${gex >= 0 ? '+' : '−'}`);
     if (row && row.note) sigDrivers.push(String(row.note));
-    const sigHint = `GEM combined setup score (−6 to +6)${sigDrivers.length ? ` · Drivers: ${sigDrivers.join(', ')}` : ''}`;
+    const sigHint = `Council Copilot combined setup score (−6 to +6)${sigDrivers.length ? ` · Drivers: ${sigDrivers.join(', ')}` : ''}`;
     const signed = (v, d = 2) => (v === null ? '—' : `${v > 0 ? '▲ +' : v < 0 ? '▼ ' : ''}${v.toFixed(d)}%`);
     const metric = (label, value, hint, cls = '') =>
         `<div class="inspector-metric" title="${_siEscHtml(hint)}"><dt>${label}</dt><dd class="${cls}">${value}</dd></div>`;

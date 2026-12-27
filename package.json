@@ -1,7 +1,7 @@
 {
   "name": "gem-dashboard-js-tests",
   "private": true,
-  "description": "Test-only JavaScript dependencies for the GEM dashboard. Nothing here ships to the browser; static/index.html loads its own pinned CDN copies of marked and DOMPurify (tests/test_chat_sanitizer.py checks the versions match).",
+  "description": "Test-only JavaScript dependencies for Council Copilot. Nothing here ships to the browser; static/index.html loads its own pinned CDN copies of marked and DOMPurify (tests/test_chat_sanitizer.py checks the versions match).",
   "license": "UNLICENSED",
   "scripts": {
     "test:sanitizer": "node tests/js/sanitize_chat_html.test.js",

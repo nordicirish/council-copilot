@@ -34,7 +34,7 @@ function _notifyNewAlertEvent(ev) {
     _seenAlertEventIds.add(ev.event_id);
     try {
         if (typeof window.Notification === 'function' && window.Notification.permission === 'granted') {
-            new window.Notification(`GEM Alert: ${ev.ticker || 'Level'}`, { body: ev.message || ev.label || '' });
+            new window.Notification(`Council Copilot Alert: ${ev.ticker || 'Level'}`, { body: ev.message || ev.label || '' });
         }
     } catch (_) { /* ignore headless/jsdom notification errors */ }
     try {

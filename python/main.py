@@ -89,7 +89,7 @@ def _dashboard_sections(live_state, log):
 
 
 def main():
-    print("Initializing GEM Trading CLI Subagent System...")
+    print("Initializing Council Copilot CLI Subagent System...")
     agent_framework.enable_handshake_file_logging()
     initialize_context_files()
 
@@ -117,7 +117,7 @@ def main():
     # ---------------------------------------------------------------------------
     rules_path = os.path.join("gem_trading_rules", "rules.md")
     print("\n" + "=" * 60)
-    print("💎 GEM CLI ORCHESTRATOR READY 💎")
+    print("💎 COUNCIL COPILOT CLI ORCHESTRATOR READY 💎")
     print("   Version : v11.56-Pure-Antigravity-Engine-Cloud-Decoupled")
     print(f"   Council : {len(runtime.council_members)} read-only agents | 7 deterministic engines")
     print(f"   Rules   : {'✅ Attached' if os.path.exists(rules_path) else '⚠️  Missing'}")

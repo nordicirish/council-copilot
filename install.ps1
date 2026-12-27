@@ -1,8 +1,8 @@
-# GEM Trading Agent Framework - Dependency Installer Script
+﻿# Council Copilot - Dependency Installer Script
 # Installs verified python dependencies inside .venv or globally on Windows.
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "💎 GEM Trading Agent Framework Installer" -ForegroundColor Cyan
+Write-Host "💎 Council Copilot Installer" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 1. Check Python installation
@@ -123,14 +123,14 @@ $sidecarConfig = @{
     args = @((Join-Path $PSScriptRoot "scripts\launch_sidecar.py"))
     env = @{ GEM_SIDECAR = "1" }
     restart_policy = "always"
-    display_name = "GEM Trading Dashboard"
+    display_name = "Council Copilot"
     description = "Autonomous multi-agent portfolio intelligence platform with live market telemetry and Council deliberation."
     has_web_ui = $true
     ui_config = @{
-        display_name = "GEM Council"
+        display_name = "Council Copilot"
         views = @(
             @{
-                title = "GEM Council Dashboard"
+                title = "Council Copilot"
                 path = "/"
                 entrypoint = "SIDECAR_UI_ENTRYPOINT_AUX_PANE"
             }

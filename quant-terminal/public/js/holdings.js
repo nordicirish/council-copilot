@@ -1,5 +1,5 @@
 // "My holdings" and "My watchlist" above the terminal's own lists, plus break-even and stop lines on the charts. Read-only: the
-// data comes from the GEM dashboard (lib/holdings.js) and is never saved with your layout.
+// data comes from the Council Copilot dashboard (lib/holdings.js) and is never saved with your layout.
 // "To dashboard" on a paper trade opens the dashboard's trade form filled in; you record it there.
 import { api, esc, fmtPct, fmtPrice, ticker } from "./api.js";
 
@@ -61,13 +61,13 @@ export class Holdings {
     };
     const watched = (symbol) => {
       const q = this.quotes[symbol];
-      return line(symbol, "On your GEM dashboard watchlist", this.app.prices[symbol] ?? q?.price, q?.changePct);
+      return line(symbol, "On your Council Copilot watchlist", this.app.prices[symbol] ?? q?.price, q?.changePct);
     };
     const section = (title, note, tip, rows) =>
       rows.length ? `<div class="wl-list-head" title="${tip}">${title} <span class="muted">${note}</span></div>${rows.join("")}` : "";
     box.innerHTML =
-      section("My holdings", "gain / loss", "From the GEM dashboard. The percentage is your gain or loss against break-even.", this.rows.map(held)) +
-      section("My watchlist", "day change", "From the GEM dashboard. Edit it there. Stocks you hold are listed above.", this.watchlist.map(watched));
+      section("My holdings", "gain / loss", "From Council Copilot. The percentage is your gain or loss against break-even.", this.rows.map(held)) +
+      section("My watchlist", "day change", "From Council Copilot. Edit it there. Stocks you hold are listed above.", this.watchlist.map(watched));
     box.onclick = (e) => {
       const sym = e.target.closest(".wl-row")?.dataset.sym;
       if (sym) this.app.setSymbol(sym);

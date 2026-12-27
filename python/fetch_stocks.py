@@ -7468,7 +7468,7 @@ def run_daemon():
     daemon_bg_app = BACKGROUND_RESULT_APPLICATOR
     daemon_fallback_requests: Dict[str, dict] = {}
     try:
-        print(f"{CYAN}Initializing GEM Dashboard v16.0 (Data Hardened + Trend)...{RESET}")
+        print(f"{CYAN}Initializing Council Copilot v16.0 (Data Hardened + Trend)...{RESET}")
         tickers_obj = {sym: yf.Ticker(sym) for sym in ALL_TICKERS}
         with DYNAMIC_SCOUT_CACHE_LOCK:
             cache.qualitative_grounding = {**_load_news_grounding(datetime.now(timezone.utc)), **cache.qualitative_grounding}
@@ -7622,7 +7622,7 @@ def run_daemon():
                 mode_str = f"Tick Update (VWAP Batch: {batch[0]}...)"
 
             remaining_tickers = [s for s in ALL_TICKERS if s not in batch]
-            print(f"\n{BOLD}GEM Dashboard (v17.1 - Institutional [Optional Social]){RESET}")
+            print(f"\n{BOLD}Council Copilot (v17.1 - Institutional [Optional Social]){RESET}")
             print(f"Time: {ny_now.strftime('%H:%M:%S')} | Status: {status_color}{status}{RESET}")
             print(f"Mode: {mode_str}")
             if remaining_tickers and not is_heavy:

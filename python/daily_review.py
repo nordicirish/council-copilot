@@ -88,7 +88,7 @@ def _write_markdown_archive(ny_date: str, record: Dict[str, Any], archive_dir: s
         rel_path = os.path.join(archive_dir, f"{ny_date}.md")
         tmp_path = f"{rel_path}.tmp"
         header = (
-            f"# GEM Daily Review — {ny_date}\n\n"
+            f"# Council Copilot Daily Review — {ny_date}\n\n"
             f"- Generated (UTC): `{record.get('created_at_utc', '')}`\n"
             f"- Trigger: `{record.get('source', 'scheduled')}`\n"
             f"- Staged proposals: `{len(record.get('proposal_ids') or [])}`\n\n---\n\n"
