@@ -1,6 +1,6 @@
 """
-GEM Trading System - Antigravity Sidecar Launcher
-Launches or proxies the GEM Trading Dashboard inside the Antigravity Auxiliary Side Pane.
+Council Copilot - Antigravity Sidecar Launcher
+Launches or proxies the Council Copilot Dashboard inside the Antigravity Auxiliary Side Pane.
 """
 
 import os
@@ -75,7 +75,7 @@ def main():
     # Check if a standalone server is already running on port 8000
     if is_port_in_use(DEFAULT_TARGET_PORT):
         if sidecar_port == DEFAULT_TARGET_PORT:
-            print(f"[Sidecar] GEM Web Server is already active on port {DEFAULT_TARGET_PORT}.")
+            print(f"[Sidecar] Council Copilot Web Server is already active on port {DEFAULT_TARGET_PORT}.")
             # Keep process alive so Antigravity doesn't think sidecar died
             import time
             while is_port_in_use(DEFAULT_TARGET_PORT):
@@ -93,7 +93,7 @@ def main():
     env = os.environ.copy()
     env["ANTIGRAVITY_SIDECAR_WEB_PORT"] = str(sidecar_port)
     
-    print(f"[Sidecar] Spawning GEM Web Server on port {sidecar_port}...")
+    print(f"[Sidecar] Spawning Council Copilot Web Server on port {sidecar_port}...")
     proc = subprocess.Popen([python_bin, web_server_py], cwd=repo_root, env=env)
     proc.wait()
 

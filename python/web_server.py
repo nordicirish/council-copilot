@@ -430,7 +430,7 @@ def _agy_violation_message(events: Any) -> str:
             for name in ev.get("tools") or ["(not on the locked agent)"]:
                 if str(name) not in tools:
                     tools.append(str(name))
-    return ("This Council answer was discarded for safety: the AI engine used a built-in capability that GEM blocks "
+    return ("This Council answer was discarded for safety: the AI engine used a built-in capability that Council Copilot blocks "
             f"({', '.join(tools) or 'unknown'}). Nothing from it was kept. Please ask again; if this repeats, "
             "re-run scripts/probe_agy_lockdown.py, scripts/probe_agy_news_agent.py and scripts/probe_agy_mcp.py.")
 

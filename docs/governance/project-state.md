@@ -1,4 +1,4 @@
-# GEM Project State Brief (Shared Context)
+# Council Copilot Project State Brief (Shared Context)
 
 Read this before acting. It records the current architecture, settled decisions, open items, and per-role notes so fresh sessions or subagents do not re-propose settled work or hit known traps.
 

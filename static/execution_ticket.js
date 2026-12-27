@@ -319,7 +319,7 @@ async function openExecutionPlanModal(ticker, _retryAttempt = 0) {
         const summaryHtml = `
             <div class="exec-plan-summary">
                 ${summaryParts.length ? `<div>${summaryParts.join(' ')}</div>` : ''}
-                <div class="exec-advisory-note">Advisory plan only — GEM never places broker orders. Arm an alert or copy an order to act on it yourself.</div>
+                <div class="exec-advisory-note">Advisory plan only — Council Copilot never places broker orders. Arm an alert or copy an order to act on it yourself.</div>
                 ${updatedHtml}
             </div>`;
 

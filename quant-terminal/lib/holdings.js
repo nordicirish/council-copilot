@@ -1,4 +1,4 @@
-// Your real holdings, watchlist and the Council's fib levels, read from the GEM dashboard on this computer when it's running. Display only:
+// Your real holdings, watchlist and the Council's fib levels, read from the Council Copilot dashboard on this computer when it's running. Display only:
 // nothing is saved here, and nothing is sent back.
 
 const DASHBOARD = "http://127.0.0.1:8000/api/chart_holdings";
