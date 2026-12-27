@@ -582,6 +582,7 @@ def _compact_data_packet_for_llm(
     Losslessly trims redundant/bulky fields from DATA_PACKET before LLM injection
     (without mutating inputs or touching /api/analytics responses):
     - Drops None/empty optional fields from slim_tickers (keeps fail-closed price/validity/freshness).
+    - Writes Fibonacci levels as {label: price}; the label carries the ratio.
     - Deduplicates top-level colab_vol_surface / colab_sec_nlp ticker maps (already attached
       per-ticker on positions/watchlist_signals and available via MCP read_colab_quant_signals).
     - Strips bulky raw SEC NLP quote arrays from inline rows (still available via MCP).
@@ -596,6 +597,10 @@ def _compact_data_packet_for_llm(
             k: v for k, v in item.items()
             if k in always_keep or (v is not None and v != "")
         })
+        fib = compact_tickers[-1].get("fib_forecast")
+        levels = fib.get("levels") if isinstance(fib, collections.abc.Mapping) else None
+        if levels and all(isinstance(x, collections.abc.Mapping) and x.get("label") for x in levels):
+            compact_tickers[-1]["fib_forecast"] = {**fib, "levels": {x["label"]: x.get("price") for x in levels}}
 
     compact_analytics: Optional[Dict[str, Any]] = None
     if isinstance(precomputed_analytics, collections.abc.Mapping):

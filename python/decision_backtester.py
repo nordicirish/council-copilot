@@ -816,7 +816,8 @@ def build_market_evidence_snapshot(
         v = _safe_float(t_dict.get(key))
         return round(v, digits) if v is not None else None
 
-    rvol_val = _pos_float("rvol", 3)
+    # False means the feed had no volume history and filled in a neutral 1.0
+    rvol_val = None if t_dict.get("rvol_measured") is False else _pos_float("rvol", 3)
     vwap_val = _pos_float("vwap", 4)
     dist_vwap = _any_float("distance_from_vwap", 3) if vwap_val is not None else None
     gex_val = _any_float("net_gex_total", 4) if (t_actionable or ("net_gex_total" in t_dict and _any_float("net_gex_total", 4) not in (None, 0.0))) else None

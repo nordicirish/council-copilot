@@ -26,7 +26,7 @@ from portfolio_proposals import PROPOSAL_STORE
 from improvement_proposals import IMPROVEMENT_STORE, is_agent_caller, lesson_items_from_payload
 
 try:
-    from council_context import council_decisions
+    from council_context import council_decisions, news_grounding
     from persistence import get_persistence_service, PersistenceError, PersistenceValidationError, strip_ssot_history
     from colab_calibration import (
         ARTIFACT_REGISTRY,
@@ -37,7 +37,7 @@ try:
     from sec_risk_overrides import annotate_sec_nlp_tickers
     from broker_fees import DEFAULT_US_FRICTION_HURDLE_PCT
 except ImportError:
-    from python.council_context import council_decisions
+    from python.council_context import council_decisions, news_grounding
     from python.persistence import get_persistence_service, PersistenceError, PersistenceValidationError, strip_ssot_history
     from python.colab_calibration import (
         ARTIFACT_REGISTRY,
@@ -453,8 +453,12 @@ def get_market_data() -> str:
         "status": state.get("status"),
         "timestamp": state.get("timestamp"),
         "financial_state_valid": state.get("financial_state_valid", True),
-        "tickers": state.get("tickers"),
-        "qualitative_grounding": state.get("qualitative_grounding") or {},
+        "tickers": [
+            {**row, "rvol": None} if row.get("rvol_measured") is False else row for row in state.get("tickers") or []
+        ],
+        "qualitative_grounding": news_grounding(
+            state.get("qualitative_grounding"), state.get("tickers"), summary_cap=1000
+        ),
     }
     if state.get("persistence_error"):
         data_to_return["persistence_error"] = state.get("persistence_error")

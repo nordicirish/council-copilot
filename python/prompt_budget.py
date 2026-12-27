@@ -53,8 +53,12 @@ _RULES_OMITTED_NOTE = "[Static rules.md omitted from inline prompt"
 DATA_PACKET_SHED_ORDER: Tuple[str, ...] = (
     "precomputed_analytics.colab_sec_nlp",
     "precomputed_analytics.colab_vol_surface",
+    "intraday_timing",
     "trade_lessons",  # oldest lesson first, one at a time
     "intraday_1m_structure",
+    "recent_trades",
+    "alerts",
+    "buyback_checks",
     "qualitative_grounding",
 )
 DATA_PACKET_OMITTED_NOTE = (

@@ -38,6 +38,16 @@ def _positive(value: Any) -> Any:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
 
 
+def _rounded(value: Any) -> Any:
+    """Three decimals: finer than any rule threshold, without 15-digit floats filling the prompt."""
+    return round(value, 3) if isinstance(value, float) else value
+
+
+def measured_rvol(row: Any) -> Any:
+    """Relative volume, or None when the feed had no volume history and filled in a neutral 1.0."""
+    return None if row.get("rvol_measured") is False else _positive(row.get("rvol"))
+
+
 def _vwap_distance(row: Any) -> Any:
     """Distance from VWAP, or None when unread: outside regular hours the feed reports 0 whatever the price."""
     distance, vwap = row.get("distance_from_vwap"), _positive(row.get("vwap"))
@@ -73,16 +83,16 @@ def assemble_slim_tickers(raw_tickers: Any) -> list[dict]:
                     "macd_status": t.get("macd_status", "NEUTRAL"),
                     "atr_percent": t.get("atr_percent"),
                     "vwap": t.get("vwap"),
-                    "distance_from_vwap": _vwap_distance(t),
-                    "rvol": _positive(t.get("rvol")),
+                    "distance_from_vwap": _rounded(_vwap_distance(t)),
+                    "rvol": _rounded(measured_rvol(t)),
                     "avg_dollar_volume_5d": _positive(t.get("avg_dollar_volume_5d")),
-                    "ma_50": _positive(t.get("ma_50")),
+                    "ma_50": _rounded(_positive(t.get("ma_50"))),
                     "trend": t.get("trend"),
                     "signal": t.get("signal"),
                     "score": t.get("score"),
                     "dealer_posture": t.get("dealer_posture"),
                     "net_gex_total": round(t.get("net_gex_total", 0.0), 3) if t.get("net_gex_total") is not None else 0.0,
-                    "gamma_flip_price": _positive(t.get("gamma_flip_price")),
+                    "gamma_flip_price": _rounded(_positive(t.get("gamma_flip_price"))),
                     "fib_forecast": t.get("fib_forecast"),
                     "note": t.get("note"),
                 })

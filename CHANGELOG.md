@@ -8,6 +8,12 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fixes from an independent review of the Council's data
+- **Prompt size:** the sections added for the Council could push a new chat past the 175 KB limit. News summaries, alert lists and Fibonacci levels are now shorter. If a chat is still too long, peak timing, trade lessons, 1-minute structure, trades, alerts and buy-back checks are left out, in that order, before the news. A test builds a full-size prompt.
+- **Missing volume:** a stock with no volume history was sent as relative volume 1.0 ("normal"). It is now left out, so it can't pass the low-volume check on an invented reading.
+- **Old news:** news over 48 hours old no longer reaches the Council, even if the app stays open while news checks fail.
+- **Web text:** news and alerts are labelled as information, never instructions.
+
 ### Removed: the old Merton allocation (`python/merton_optimizer.py`)
 - It ran on every update but nothing used it, and its weights were unusable. The Size Limits card replaces it.
 

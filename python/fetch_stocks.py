@@ -91,6 +91,7 @@ logger = logging.getLogger(__name__)
 from types import MappingProxyType
 from atomic_io import FileLock, atomic_write_json, atomic_read_json, atomic_update_json
 from audit_logger import redact_secrets
+from council_context import NEWS_MAX_AGE, news_age
 from tool_registry import (
     READ_ONLY_HTTP_ROLE,
     TRUSTED_SYSTEM_ROLES,
@@ -1144,21 +1145,10 @@ def _clean_grounding_result(parsed: Any) -> dict:
 
 NEWS_GROUNDING_PATH = os.path.join("cache", "news_grounding.json")
 NEWS_GROUNDING_REFRESH = timedelta(hours=4)
-NEWS_GROUNDING_MAX_SAVED_AGE = timedelta(hours=48)
-
-
-def _news_grounding_age(entry: Any, now: datetime) -> Optional[timedelta]:
-    """How long ago this news was checked, or None when its time is missing, unreadable or in the future."""
-    try:
-        checked = datetime.fromisoformat(str(entry["processed_at"]).replace("Z", "+00:00"))
-        age = now - checked
-    except (KeyError, TypeError, ValueError):
-        return None
-    return age if age >= timedelta(0) else None
 
 
 def _news_grounding_due(entry: Any, now: datetime) -> bool:
-    age = _news_grounding_age(entry, now)
+    age = news_age(entry, now)
     return age is None or age >= NEWS_GROUNDING_REFRESH
 
 
@@ -1178,8 +1168,8 @@ def _load_news_grounding(now: datetime) -> Dict[str, dict]:
         return {}
     loaded = {}
     for symbol, entry in (saved.items() if isinstance(saved, dict) else ()):
-        age = _news_grounding_age(entry, now)
-        if age is None or age > NEWS_GROUNDING_MAX_SAVED_AGE or not _GROUNDING_SYMBOL_RE.match(symbol):
+        age = news_age(entry, now)
+        if age is None or age > NEWS_MAX_AGE or not _GROUNDING_SYMBOL_RE.match(symbol):
             continue
         try:
             clean = _clean_grounding_result(entry)
@@ -6682,6 +6672,14 @@ def calculate_avg_dollar_volume_5d(symbol, hist=None):
     return round(float(dollar.mean()), 2)
 
 
+def rvol_measured(symbol) -> bool:
+    """False when there is no volume history to compare with, so calculate_rvol returns a neutral 1.0."""
+    hist = cache.history.get(symbol)
+    if hist is None or hist.empty or 'Volume' not in hist.columns:
+        return False
+    return bool(hist['Volume'].tail(20).mean() > 0)
+
+
 def calculate_rvol(symbol):
     hist = cache.history.get(symbol)
     if hist is None:
@@ -7732,6 +7730,7 @@ def run_daemon():
                         "overnight_return_percent": 0.0,
                         "volume": 0,
                         "rvol": 1.0,
+                        "rvol_measured": False,
                         "avg_dollar_volume_5d": None,
                         "pre_market_volume": "UNAVAILABLE",
                         "after_hours_volume": "UNAVAILABLE",
@@ -7955,6 +7954,7 @@ def run_daemon():
                     # Volume
                     "volume": int(vol),
                     "rvol": float(calculate_rvol(sym)),
+                    "rvol_measured": rvol_measured(sym),
                     "avg_dollar_volume_5d": calculate_avg_dollar_volume_5d(sym),
                     "pre_market_volume": int(cache.pre_market_volume.get(sym, 0)) or "UNAVAILABLE",
                     "after_hours_volume": int(cache.after_hours_volume.get(sym, 0)) or "UNAVAILABLE",
