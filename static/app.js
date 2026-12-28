@@ -710,7 +710,8 @@ if (!document._gemDelegatedActionsBound) {
                     modalActionBtn.dataset.ticker || '',
                     modalActionBtn.dataset.op || '>=',
                     Number(modalActionBtn.dataset.price),
-                    modalActionBtn.dataset.label || ''
+                    modalActionBtn.dataset.label || '',
+                    modalActionBtn
                 );
             } else if (modalActionBtn.dataset.planAction === 'copy' && typeof copyExecutionOrderText === 'function') {
                 copyExecutionOrderText(modalActionBtn.dataset.orderText || '', modalActionBtn);

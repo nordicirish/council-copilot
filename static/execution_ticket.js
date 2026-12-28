@@ -9,6 +9,31 @@
 
 const API_BASE_EXEC = '/api';
 
+// Active price alert keys (`TICKER|op|123.45`) hydrated from /api/alerts and updated immediately
+// on 1-click Arm so buttons stay visibly marked `✓ Armed` across 15s modal refreshes.
+let _execArmedKeys = new Set();
+
+function _execAlertKey(ticker, op, target) {
+    const sym = String(ticker || '').trim().toUpperCase();
+    const normOp = String(op || '').trim().toLowerCase();
+    const num = Number(target);
+    if (!sym || !normOp || !Number.isFinite(num)) return '';
+    return `${sym}|${normOp}|${num.toFixed(2)}`;
+}
+
+function _syncArmedKeysFromRules(rules) {
+    if (!Array.isArray(rules)) return;
+    const next = new Set();
+    rules.forEach((r) => {
+        if (!r || r.enabled === false) return;
+        const metric = String(r.metric || 'price').trim().toLowerCase();
+        if (metric !== 'price') return;
+        const k = _execAlertKey(r.ticker, r.op, r.target);
+        if (k) next.add(k);
+    });
+    _execArmedKeys = next;
+}
+
 function _etEscHtml(str) {
     if (typeof _escAlertHtml === 'function') return _escAlertHtml(str);
     return String(str == null ? '' : str)
@@ -32,8 +57,19 @@ async function copyExecutionOrderText(orderText, btn) {
     } catch (_) { /* clipboard optional in headless/http contexts */ }
 }
 
-async function armQuickTriggerFromPlan(ticker, op, target, label) {
+async function armQuickTriggerFromPlan(ticker, op, target, label, btnEl = null) {
     const fb = document.getElementById('exec-modal-feedback');
+    const opLabel = op === 'crosses_above' ? 'crosses above' : (op === 'crosses_below' ? 'crosses below' : op);
+    const key = _execAlertKey(ticker, op, target);
+    if (btnEl && btnEl.classList && btnEl.classList.contains('is-armed')) {
+        showFeedback(null, '', `Already armed: ${ticker} ${opLabel} $${Number(target).toFixed(2)} (view in Alerts tab)`, false, fb);
+        return;
+    }
+    const origText = btnEl ? btnEl.textContent : '';
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = '⏳ Arming…';
+    }
     try {
         const res = await fetch(`${API_BASE_EXEC}/alerts`, {
             method: 'POST',
@@ -42,11 +78,24 @@ async function armQuickTriggerFromPlan(ticker, op, target, label) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-        if (data.alerts && Array.isArray(data.alerts.rules)) renderAlertRules(data.alerts.rules);
-        const opLabel = op === 'crosses_above' ? 'crosses above' : (op === 'crosses_below' ? 'crosses below' : op);
+        if (data.alerts && Array.isArray(data.alerts.rules)) {
+            _syncArmedKeysFromRules(data.alerts.rules);
+            renderAlertRules(data.alerts.rules);
+        }
+        if (key) _execArmedKeys.add(key);
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.classList.add('is-armed');
+            btnEl.setAttribute('aria-pressed', 'true');
+            btnEl.textContent = (btnEl.dataset && btnEl.dataset.armedLabel) || '✓ Armed';
+        }
         showFeedback(null, '', `Armed alert: ${ticker} ${opLabel} $${Number(target).toFixed(2)}`, false, fb);
         pollData();
     } catch (e) {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = origText;
+        }
         showFeedback(null, '', e.message || 'Failed to arm trigger', true, fb);
     }
 }
@@ -122,9 +171,10 @@ async function openExecutionPlanModal(ticker, _retryAttempt = 0) {
     }
 
     try {
-        const [execRes, peakRes] = await Promise.allSettled([
+        const [execRes, peakRes, alertsRes] = await Promise.allSettled([
             fetch(`${API_BASE_EXEC}/analytics/execution`),
             sym ? fetch(`${API_BASE_EXEC}/analytics/peak/${encodeURIComponent(sym)}`) : Promise.resolve(null),
+            fetch(`${API_BASE_EXEC}/alerts`),
         ]);
         if (execRes.status !== 'fulfilled' || !execRes.value || !execRes.value.ok) {
             throw new Error(`HTTP ${execRes.status === 'fulfilled' && execRes.value ? execRes.value.status : 'error'}`);
@@ -133,6 +183,14 @@ async function openExecutionPlanModal(ticker, _retryAttempt = 0) {
         const peakData = (peakRes.status === 'fulfilled' && peakRes.value && peakRes.value.ok)
             ? await peakRes.value.json()
             : null;
+        if (alertsRes.status === 'fulfilled' && alertsRes.value && alertsRes.value.ok) {
+            try {
+                const alertsPayload = await alertsRes.value.json();
+                if (alertsPayload && Array.isArray(alertsPayload.rules)) {
+                    _syncArmedKeysFromRules(alertsPayload.rules);
+                }
+            } catch (_) { /* ignore malformed alerts payload */ }
+        }
         if (run !== _execModalRun) return;
         const marketStatus = String((plan.regime && plan.regime.market_status) || '').toUpperCase();
         const isClosed = marketStatus === 'CLOSED';
@@ -174,8 +232,10 @@ async function openExecutionPlanModal(ticker, _retryAttempt = 0) {
         const distFromAnchorStr = (stop.pct_distance_from_anchor != null && Number.isFinite(Number(stop.pct_distance_from_anchor)))
             ? `${Number(stop.pct_distance_from_anchor).toFixed(2)}%`
             : '—';
+        const stopArmed = stop.effective_stop_price != null
+            && _execArmedKeys.has(_execAlertKey(pos.ticker, '<=', stop.effective_stop_price));
         const armStopBtn = stop.effective_stop_price != null
-            ? `<button type="button" class="exec-mini-btn arm" data-plan-action="arm" data-ticker="${pSym}" data-op="&lt;=" data-price="${Number(stop.effective_stop_price)}" data-label="Trailing Stop">🔔 Arm Stop (${stopPriceStr})</button>`
+            ? `<button type="button" class="exec-mini-btn arm${stopArmed ? ' is-armed' : ''}" aria-pressed="${stopArmed ? 'true' : 'false'}" data-plan-action="arm" data-ticker="${pSym}" data-op="&lt;=" data-price="${Number(stop.effective_stop_price)}" data-label="Trailing Stop" data-armed-label="✓ Stop Armed (${stopPriceStr})">${stopArmed ? `✓ Stop Armed (${stopPriceStr})` : `🔔 Arm Stop (${stopPriceStr})`}</button>`
             : '';
 
         let peakHtml = '';
@@ -202,9 +262,10 @@ async function openExecutionPlanModal(ticker, _retryAttempt = 0) {
             const sigChips = (Array.isArray(peakData.signals) ? peakData.signals : [])
                 .map((s) => `<span class="peak-signal-chip">${_etEscHtml(s)}</span>`)
                 .join('');
+            const peakArmed = Boolean(frLim && _execArmedKeys.has(_execAlertKey(pos.ticker, 'crosses_above', Number(frLim))));
             const peakBtns = frLim
                 ? `<div class="exec-actions-cell" style="margin-top:6px;">
-                        <button type="button" class="exec-mini-btn arm" data-plan-action="arm" data-ticker="${pSym}" data-op="crosses_above" data-price="${Number(frLim)}" data-label="Predicted Daily Peak Sell">🔔 Arm Peak Sell ($${frLim})</button>
+                        <button type="button" class="exec-mini-btn arm${peakArmed ? ' is-armed' : ''}" aria-pressed="${peakArmed ? 'true' : 'false'}" data-plan-action="arm" data-ticker="${pSym}" data-op="crosses_above" data-price="${Number(frLim)}" data-label="Predicted Daily Peak Sell" data-armed-label="✓ Peak Armed ($${frLim})">${peakArmed ? `✓ Peak Armed ($${frLim})` : `🔔 Arm Peak Sell ($${frLim})`}</button>
                         <button type="button" class="exec-mini-btn" data-plan-action="copy" data-order-text="${_etEscHtml(copyPeakOrd)}">📋 Copy Peak Limit</button>
                    </div>`
                 : (peakZoneExceeded
@@ -273,7 +334,7 @@ async function openExecutionPlanModal(ticker, _retryAttempt = 0) {
                         <td>$${limF}</td>
                         <td>${proc}${afterFees(lvl.after_fees)}</td>
                         <td class="exec-actions-cell">
-                            <button type="button" class="exec-mini-btn arm" data-plan-action="arm" data-ticker="${pSym}" data-op="&gt;=" data-price="${Number(lvl.limit_usd)}" data-label="${_etEscHtml(lvl.tier)} Fib Limit">🔔 Arm</button>
+                            <button type="button" class="exec-mini-btn arm${_execArmedKeys.has(_execAlertKey(pos.ticker, '>=', lvl.limit_usd)) ? ' is-armed' : ''}" aria-pressed="${_execArmedKeys.has(_execAlertKey(pos.ticker, '>=', lvl.limit_usd)) ? 'true' : 'false'}" data-plan-action="arm" data-ticker="${pSym}" data-op="&gt;=" data-price="${Number(lvl.limit_usd)}" data-label="${_etEscHtml(lvl.tier)} Fib Limit" data-armed-label="✓ Armed">${_execArmedKeys.has(_execAlertKey(pos.ticker, '>=', lvl.limit_usd)) ? '✓ Armed' : '🔔 Arm'}</button>
                             <button type="button" class="exec-mini-btn" data-plan-action="copy" data-order-text="${ordTxt}">📋 Copy</button>
                         </td>
                     </tr>`;

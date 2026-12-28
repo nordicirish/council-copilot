@@ -1636,6 +1636,19 @@ async function main() {
         assert(execBody && execBody.textContent.includes('10:05 ET'), 'Median peak time missing from Execution Ticket modal');
         assert(execBody.textContent.includes('SELL_ZONE') && execBody.textContent.includes('Arm Peak Sell ($123.19)'), 'Peak exhaustion / Arm Peak Sell button missing');
     });
+    {
+        const alreadyArmedBtn = window.document.querySelector('#exec-modal-body [data-plan-action="arm"].is-armed');
+        const unarmedBtn = window.document.querySelector('#exec-modal-body [data-plan-action="arm"]:not(.is-armed)');
+        if (unarmedBtn) unarmedBtn.click();
+        await new Promise((r) => setTimeout(r, 40));
+        check('Execution Ticket Arm buttons show pre-armed state and transition unarmed clicks to ✓ Armed + top feedback', () => {
+            assert(alreadyArmedBtn && alreadyArmedBtn.textContent.includes('Armed'), 'Already-armed level should hydrate as ✓ Armed on modal open');
+            assert(unarmedBtn && unarmedBtn.classList.contains('is-armed'), 'Clicked unarmed Arm button should gain .is-armed class');
+            assert(unarmedBtn.textContent.includes('Armed'), `Clicked Arm button should show Armed text, got: ${unarmedBtn.textContent}`);
+            const fb = window.document.getElementById('exec-modal-feedback');
+            assert(fb && fb.textContent.includes('Armed alert:'), `Expected feedback text in #exec-modal-feedback, got: ${fb && fb.textContent}`);
+        });
+    }
 
     await window.openExecutionPlanModal('NVDA');
     await new Promise((r) => setTimeout(r, 50));

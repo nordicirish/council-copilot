@@ -2671,6 +2671,20 @@ tr.chart-clickable:hover {
     color: #79c0ff;
 }
 
+.exec-mini-btn.arm.is-armed {
+    border-color: rgba(52, 211, 153, 0.55);
+    background: rgba(52, 211, 153, 0.16);
+    color: var(--green);
+}
+
+.exec-modal-feedback:empty {
+    display: none;
+}
+
+.exec-modal-feedback {
+    margin: 0 0 8px;
+}
+
 .exec-mini-btn:hover {
     border-color: #79c0ff;
     color: #ffffff;
