@@ -571,7 +571,10 @@ function _initSidebarTabs() {
         editHoldingsBtn.addEventListener('click', () => {
             const collapsed = holdingsEditorPanel.classList.toggle('is-collapsed');
             editHoldingsBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-            editHoldingsBtn.textContent = collapsed ? 'Edit holdings' : 'Done editing';
+            editHoldingsBtn.textContent = collapsed ? 'Edit holdings & cash' : 'Done editing';
+            if (!collapsed && typeof holdingsEditorPanel.scrollIntoView === 'function') {
+                holdingsEditorPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            }
         });
         editHoldingsBtn._gemBound = true;
     }

@@ -3580,10 +3580,16 @@ async function main() {
 
     const editHoldingsToggle = window.document.getElementById('edit-holdings-toggle-btn');
     const holdingsPanel = window.document.getElementById('holdings-editor-panel');
+    const positionsTableWrap = window.document.querySelector('#positions-card .positions-table-wrap');
     const holdingsInitiallyCollapsed = holdingsPanel && holdingsPanel.classList.contains('is-collapsed');
+    const holdingsAboveTable = Boolean(
+        holdingsPanel && positionsTableWrap
+        && (holdingsPanel.compareDocumentPosition(positionsTableWrap) & window.Node.DOCUMENT_POSITION_FOLLOWING)
+    );
     if (editHoldingsToggle) editHoldingsToggle.click();
     const holdingsOpened = holdingsPanel && !holdingsPanel.classList.contains('is-collapsed') && editHoldingsToggle.getAttribute('aria-expanded') === 'true';
     if (editHoldingsToggle) editHoldingsToggle.click();
+    const managerInputTransparentBorder = /\.manager-table input\s*\{[^}]*border:\s*1px solid transparent/s.test(proCss);
 
     window.chatUI.setExpanded(false);
     window.chatUI.show();
@@ -3604,7 +3610,9 @@ async function main() {
         assert.strictEqual(briefCollapsed, true, 'Brief Collapse button should collapse #action-brief-card');
         assert.strictEqual(briefExpanded, true, 'Brief Expand button should restore #action-brief-card');
         assert.strictEqual(holdingsInitiallyCollapsed, true, 'Holdings editor panel should start collapsed inside #positions-card');
+        assert.strictEqual(holdingsAboveTable, true, 'Holdings editor panel must sit above .positions-table-wrap so opening it is immediately visible');
         assert.strictEqual(holdingsOpened, true, 'Edit holdings toggle should open #holdings-editor-panel');
+        assert.strictEqual(managerInputTransparentBorder, false, '.manager-table input must show a visible editable border');
         assert.strictEqual(bodyDockedOnShow, true, 'Opening docked chat should set body.chat-docked for push-reflow');
         assert.strictEqual(bodyUndockedOnExpand, true, 'Expanding chat to modal should remove body.chat-docked');
         assert.strictEqual(bodyRedocked, true, 'Docking chat again should restore body.chat-docked');

@@ -7,7 +7,7 @@
     <title>Council Copilot</title>
     <meta name="description" content="Council Copilot — Real-time market intelligence and advisory council dashboard">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=19.52">
+    <link rel="stylesheet" href="styles.css?v=19.53">
     <link rel="stylesheet" href="modern_ui.css?v=18.74">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -409,7 +409,37 @@
                             <span class="card-hint">$ with € below (Avg cost: € with $ below) · click a heading to sort</span>
                         </div>
                         <button type="button" id="edit-holdings-toggle-btn" class="glow-btn outline mini"
-                            aria-expanded="false" aria-controls="holdings-editor-panel">Edit holdings</button>
+                            aria-expanded="false" aria-controls="holdings-editor-panel">Edit holdings &amp; cash</button>
+                    </div>
+                    <!-- Collapsible inline holdings & cash editor (opens directly beneath header, above positions table) -->
+                    <div id="holdings-editor-panel" class="holdings-editor-panel is-collapsed">
+                        <div id="portfolio-content">
+                            <div class="holdings-editor-toolbar">
+                                <span class="holdings-editor-label">Edit shares, average cost (EUR) &amp; cash</span>
+                                <div class="input-group">
+                                    <input type="text" id="add-portfolio-ticker" placeholder="SYM" class="mini-input">
+                                    <button type="button" id="add-to-portfolio-btn" class="add-btn" title="Add ticker">+</button>
+                                    <button type="button" id="save-portfolio-btn" class="glow-btn sync-btn">Save changes</button>
+                                </div>
+                            </div>
+                            <div id="portfolio-feedback" class="status-message inline-feedback"
+                                style="margin-bottom: 6px; font-size: var(--text-xs);"></div>
+                            <div class="manager-table-container" style="margin-top: 0;">
+                                <table class="manager-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Symbol</th>
+                                            <th title="Number of shares held">Shares</th>
+                                            <th title="Weighted Average Cost per share (EUR)">Avg cost</th>
+                                            <th></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="portfolio-manager-body">
+                                        <!-- Rows injected by JS -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
                     <div class="positions-table-wrap">
                         <table class="positions-table" id="positions-table">
@@ -432,36 +462,6 @@
                             </tbody>
                             <tfoot id="portfolio-positions-foot"></tfoot>
                         </table>
-                    </div>
-                    <!-- Collapsible inline holdings & cash editor (no duplicate card) -->
-                    <div id="holdings-editor-panel" class="holdings-editor-panel is-collapsed">
-                        <div id="portfolio-content">
-                            <div class="holdings-editor-toolbar">
-                                <span class="holdings-editor-label">Edit shares, average cost (EUR) &amp; cash</span>
-                                <div class="input-group">
-                                    <input type="text" id="add-portfolio-ticker" placeholder="SYM" class="mini-input">
-                                    <button id="add-to-portfolio-btn" class="add-btn" title="Add ticker">+</button>
-                                    <button id="save-portfolio-btn" class="glow-btn sync-btn">Save changes</button>
-                                </div>
-                            </div>
-                            <div id="portfolio-feedback" class="status-message inline-feedback"
-                                style="margin-bottom: 6px; font-size: var(--text-xs);"></div>
-                            <div class="manager-table-container" style="margin-top: 0;">
-                                <table class="manager-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Symbol</th>
-                                            <th title="Number of shares held">Shares</th>
-                                            <th title="Weighted Average Cost per share (EUR)">Avg cost</th>
-                                            <th></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="portfolio-manager-body">
-                                        <!-- Rows injected by JS -->
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
                     </div>
                 </div>
 
@@ -1449,7 +1449,7 @@
         </div>
     </div>
 
-    <script src="portfolio.js?v=18.85"></script>
+    <script src="portfolio.js?v=18.86"></script>
     <script src="alerts_monitor.js?v=19.77"></script>
     <script src="positions_analytics.js?v=19.82"></script>
     <script src="execution_ticket.js?v=19.77"></script>
@@ -1459,7 +1459,7 @@
     <script src="action_brief.js?v=19.77"></script>
     <script src="research_digest.js?v=19.81"></script>
     <script src="market_table.js?v=19.80"></script>
-    <script src="app.js?v=19.78"></script>
+    <script src="app.js?v=19.79"></script>
     <script src="sector_rotation.js?v=19.75"></script>
     <script src="modern_ui.js?v=18.99"></script>
 </body>

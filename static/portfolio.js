@@ -328,8 +328,8 @@ const PortfolioPanel = {
             html += `
             <tr data-index="${index}"${draftAttr} class="portfolio-item-row">
                 <td style="color: var(--accent); font-weight: 700; font-size: 0.8rem;">${escTicker}</td>
-                <td><input type="number" class="portfolio-input" data-key="shares" value="${escAttr(sharesVal)}" oninput="updatePortfolioTotals()" onchange="savePortfolio()"></td>
-                <td><input type="number" step="0.01" class="portfolio-input" data-key="wac" data-saved-wac="${isDraft ? '' : escAttr(wacVal)}" value="${escAttr(wacInputVal)}"${wacPlaceholderAttr} oninput="updatePortfolioTotals()" onchange="savePortfolio()"></td>
+                <td><input type="number" inputmode="decimal" enterkeyhint="done" aria-label="${escTicker} shares" class="portfolio-input" data-key="shares" value="${escAttr(sharesVal)}" oninput="updatePortfolioTotals()" onchange="savePortfolio()"></td>
+                <td><input type="number" step="0.01" inputmode="decimal" enterkeyhint="done" aria-label="${escTicker} average cost in EUR" class="portfolio-input" data-key="wac" data-saved-wac="${isDraft ? '' : escAttr(wacVal)}" value="${escAttr(wacInputVal)}"${wacPlaceholderAttr} oninput="updatePortfolioTotals()" onchange="savePortfolio()"></td>
                 <td><button type="button" class="delete-btn" onclick="deleteFromPortfolio(${index})" aria-label="Remove ${escTicker}">&times;</button></td>
             </tr>
         `;
@@ -344,7 +344,7 @@ const PortfolioPanel = {
         html += `
         <tr class="cash-row" style="background: rgba(0, 255, 148, 0.05);">
             <td style="color: var(--green); font-weight: 700; font-size: var(--text-xs);">CASH (€)</td>
-            <td><input type="number" step="0.01" class="portfolio-input" id="cash-input-eur" value="${String(cashRaw ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" style="color: var(--green);" oninput="updatePortfolioTotals()" onchange="savePortfolio()"></td>
+            <td><input type="number" step="0.01" inputmode="decimal" enterkeyhint="done" aria-label="Cash balance in EUR" class="portfolio-input" id="cash-input-eur" value="${String(cashRaw ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" style="color: var(--green);" oninput="updatePortfolioTotals()" onchange="savePortfolio()"></td>
             <td colspan="2" id="cash-val-usd"${fxTitle} style="font-size: var(--text-xs); font-weight: 700; color: #fff; text-align: left; padding-left: 8px; font-family: var(--font-mono);">${cashUsd}</td>
         </tr>
         <tr class="total-row" style="background: rgba(88, 166, 255, 0.08);">
@@ -742,7 +742,7 @@ async function deleteFromPortfolio(index) {
 // --- Event wiring -------------------------------------------------------------------
 if (dAddPortfolioTicker) {
     dAddPortfolioTicker.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') addToPortfolio();
+        if (e.key === 'Enter' && !e.isComposing) addToPortfolio();
     });
 }
 if (dAddToPortfolioBtn) dAddToPortfolioBtn.addEventListener('click', addToPortfolio);
@@ -761,7 +761,7 @@ if (dPortfolioBody) dPortfolioBody.addEventListener('input', (e) => {
 
 // Save immediately on Enter inside portfolio table inputs (replaces duplicate change listener)
 if (dPortfolioBody) dPortfolioBody.addEventListener('keydown', async (e) => {
-    if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('portfolio-input')) {
+    if (e.key === 'Enter' && !e.isComposing && e.target.classList && e.target.classList.contains('portfolio-input')) {
         e.preventDefault();
         await savePortfolio(null, { explicit: true });
     }

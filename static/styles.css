@@ -1255,9 +1255,12 @@ textarea:focus {
 }
 
 .holdings-editor-panel {
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--panel-border);
+    margin-top: 2px;
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius-md);
+    background: var(--surface-inset);
 }
 
 .holdings-editor-panel.is-collapsed {
@@ -1307,19 +1310,37 @@ textarea:focus {
 
 .manager-table input {
     width: 100%;
-    background: transparent;
-    border: 1px solid transparent;
+    background: rgba(6, 9, 14, 0.55);
+    border: 1px solid var(--panel-border);
     color: var(--text-main);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-    padding: 2px 4px;
-    border-radius: 2px;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    transition: border-color var(--transition), background-color var(--transition);
 }
 
-.manager-table input:focus {
+.manager-table input:hover {
+    border-color: var(--panel-border-hover);
+    background: rgba(6, 9, 14, 0.72);
+}
+
+.manager-table input:focus,
+.manager-table input:focus-visible {
     border-color: var(--accent);
-    background: rgba(255, 255, 255, 0.05);
-    outline: none;
+    background: rgba(6, 9, 14, 0.85);
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.manager-table .cash-row input {
+    border-color: rgba(52, 211, 153, 0.45);
+}
+
+.manager-table .cash-row input:hover,
+.manager-table .cash-row input:focus,
+.manager-table .cash-row input:focus-visible {
+    border-color: var(--green);
 }
 
 .manager-table input::-webkit-outer-spin-button,
