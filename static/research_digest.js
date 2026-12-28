@@ -1150,7 +1150,8 @@ async function launchColabJob(jobType, btnEl) {
     const jobStatusEl = document.getElementById('colab-mcp-job-status');
     const scoutStatusEl = jobType === 'quant_scout' ? document.getElementById('colab-scout-job-status') : null;
     const modalStatusEl = jobType === 'quant_scout' ? document.getElementById('scout-modal-status') : null;
-    const statusEls = [jobStatusEl, scoutStatusEl, modalStatusEl].filter(Boolean);
+    const newsStatusEl = jobType === 'news_digest' ? document.getElementById('universe-catalysts-status') : null;
+    const statusEls = [jobStatusEl, scoutStatusEl, modalStatusEl, newsStatusEl].filter(Boolean);
     const useLlmEl = document.getElementById('colab-sec-use-llm-toggle');
     let reqBody = {};
     if (jobType === 'sec_nlp') {
@@ -1201,6 +1202,9 @@ async function launchColabJob(jobType, btnEl) {
                         renderColabProgressAndSetup({ transport: (_lastColabStatus && _lastColabStatus.transport) || {}, pipeline: { state: 'idle' } });
                         _setColabJobStatus(statusEls, `${pData.label || jobType} completed cleanly.`, 'status-message inline-feedback active text-green');
                         await fetchColabMcpStatus();
+                        if (jobType === 'news_digest') {
+                            await fetchNewsDigest();
+                        }
                         if (jobType === 'walk_forward') {
                             await fetchWalkForwardArtifactAndShow();
                         }
@@ -1295,6 +1299,8 @@ async function launchColabJob(jobType, btnEl) {
     });
     const dColabNewsDigestBtn = document.getElementById('colab-run-news-digest-btn');
     if (dColabNewsDigestBtn) dColabNewsDigestBtn.addEventListener('click', () => launchColabJob('news_digest', dColabNewsDigestBtn));
+    const dUcNewsRefreshBtn = document.getElementById('universe-catalysts-refresh-btn');
+    if (dUcNewsRefreshBtn) dUcNewsRefreshBtn.addEventListener('click', () => launchColabJob('news_digest', dUcNewsRefreshBtn));
     if (dColabScoutRefreshBtn) dColabScoutRefreshBtn.addEventListener('click', () => fetchQuantScoutCandidates());
     const dScoutModalSectorSel = document.getElementById('scout-modal-sector-filter');
     const dScoutModalLimitSel = document.getElementById('scout-modal-limit-select');

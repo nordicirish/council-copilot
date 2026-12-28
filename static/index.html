@@ -7,7 +7,7 @@
     <title>Council Copilot</title>
     <meta name="description" content="Council Copilot — Real-time market intelligence and advisory council dashboard">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=19.53">
+    <link rel="stylesheet" href="styles.css?v=19.54">
     <link rel="stylesheet" href="modern_ui.css?v=18.74">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -353,8 +353,13 @@
             <div id="universe-catalysts" class="universe-catalysts" hidden>
                 <div class="uc-header">
                     <span class="uc-title" title="From the cloud News &amp; Earnings Digest (read-only)">📰 News summaries</span>
-                    <span id="universe-catalysts-meta" class="uc-meta"></span>
+                    <div class="uc-header-actions">
+                        <span id="universe-catalysts-meta" class="uc-meta"></span>
+                        <button type="button" id="universe-catalysts-refresh-btn" class="brief-toggle-btn uc-refresh-btn"
+                            title="Refresh News &amp; Earnings Digest on Cloud Research (L4 GPU, ~10–15 min)">↻ Refresh</button>
+                    </div>
                 </div>
+                <div id="universe-catalysts-status" class="status-message inline-feedback uc-status" role="status" aria-live="polite"></div>
                 <div id="universe-catalysts-list" class="uc-list"></div>
                 <button type="button" id="universe-catalysts-more" class="brief-toggle-btn uc-more" aria-expanded="false"
                     aria-controls="universe-catalysts-list" hidden>Show all</button>
@@ -1459,7 +1464,7 @@
     <script src="watchlist_scout.js?v=19.76"></script>
     <script src="macro_analytics.js?v=19.76"></script>
     <script src="action_brief.js?v=19.77"></script>
-    <script src="research_digest.js?v=19.82"></script>
+    <script src="research_digest.js?v=19.83"></script>
     <script src="market_table.js?v=19.80"></script>
     <script src="app.js?v=19.79"></script>
     <script src="sector_rotation.js?v=19.75"></script>

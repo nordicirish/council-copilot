@@ -5192,10 +5192,24 @@ td.trade-pnl-cell {
 }
 .uc-header {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
     margin-bottom: 6px;
+}
+.uc-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.uc-status {
+    font-size: var(--text-xs);
+    margin-bottom: 6px;
+}
+.uc-status:empty {
+    display: none;
+    margin-bottom: 0;
 }
 .uc-title {
     font-size: var(--text-xs);

@@ -1939,6 +1939,12 @@ async function main() {
     await window.fetchNewsDigest();
     check('News summaries on Today: Show all reveals every summary and folds back', () => {
         const btn = window.document.getElementById('universe-catalysts-more');
+        const refreshBtn = window.document.getElementById('universe-catalysts-refresh-btn');
+        assert(refreshBtn && refreshBtn.closest('#universe-catalysts'), 'News summaries card should include a Refresh button');
+        const prevDigestPosts = colabJobPosts.filter((p) => p.path === '/api/colab/jobs/news_digest').length;
+        refreshBtn.click();
+        const nextDigestPosts = colabJobPosts.filter((p) => p.path === '/api/colab/jobs/news_digest').length;
+        assert.strictEqual(nextDigestPosts, prevDigestPosts + 1, 'News summaries Refresh button should POST /api/colab/jobs/news_digest');
         const text = () => window.document.getElementById('universe-catalysts-list').textContent;
         assert(!btn.hidden && /^Show all \d+$/.test(btn.textContent), `unexpected button: ${btn.textContent}`);
         assert(text().includes('ZQC summary') && !text().includes('ZQD summary'), 'only the strongest three show at first');
