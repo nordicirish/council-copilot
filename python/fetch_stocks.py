@@ -6454,6 +6454,11 @@ def enqueue_historical_data(
     )
 
 
+# Symbols with no listed options chain on Yahoo Finance (skip options GEX enqueue
+# so background workers do not enter a permanent 5-minute traceback retry loop).
+_NO_OPTIONS_GEX_SYMBOLS = frozenset({"^VVIX"})
+
+
 def enqueue_options_gex(
     symbol: str,
     ticker_obj: Any = None,
@@ -6477,6 +6482,8 @@ def enqueue_options_gex(
         return False, None
     eff_coord = HEAVY_MARKET_DATA_COORDINATOR if coordinator is None else coordinator
     sym_clean = str(symbol).strip().upper()
+    if sym_clean in _NO_OPTIONS_GEX_SYMBOLS:
+        return False, None
 
     # Require is_price_actionable to be true before enqueue
     if not is_price_actionable(sym_clean):

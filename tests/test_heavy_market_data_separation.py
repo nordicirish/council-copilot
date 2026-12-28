@@ -804,6 +804,16 @@ class TestStage223OptionsGexAcquisition(_HeavyMarketDataTestBase):
             self.assertFalse(acc_zero_spot)
             self.assertEqual(fs.cache.gex["QQQ"], prior_profile)
 
+            # Symbols known to have no options chain (^VVIX) -> skipped before enqueue (no traceback loop)
+            fs.cache.prices["^VVIX"] = 83.5
+            fs.cache.price_validity["^VVIX"] = "VALID"
+            fs.cache.freshness["^VVIX"] = "DELAYED"
+            fs.cache.observation_times["^VVIX"] = "2026-04-20T11:00:00Z"
+            fs.cache.retrieval_times["^VVIX"] = "2026-04-20T11:00:01Z"
+            acc_vvix, key_vvix = fs.enqueue_options_gex("^VVIX", ticker_obj=no_exp_ticker, spot_price=83.5, force=True)
+            self.assertFalse(acc_vvix)
+            self.assertIsNone(key_vvix)
+
             for idx, bad_ticker in enumerate((no_exp_ticker, empty_chain_ticker, exception_ticker)):
                 sym_i = f"BAD{idx}"
                 fs.cache.prices[sym_i] = 500.0
