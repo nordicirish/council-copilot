@@ -2016,7 +2016,21 @@ def is_price_actionable(symbol: str) -> bool:
         
     return True
 
-def determine_market_freshness(price, obs_time, current_ny=None, session_status=None, max_stale_seconds=1200, source=None):
+# CBOE volatility indices trade global/extended hours before 09:30 ET and Yahoo Finance
+# serves them on a ~15-minute delay. During 09:30-09:45 ET, a same-day 09:15-09:29 ET print
+# within max_stale_seconds is a valid delayed index observation rather than a stale pre-market equity print.
+_DELAYED_PREOPEN_INDEX_SYMBOLS = frozenset({"^VIX", "^VVIX"})
+
+
+def determine_market_freshness(
+    price,
+    obs_time,
+    current_ny=None,
+    session_status=None,
+    max_stale_seconds=1200,
+    source=None,
+    symbol=None,
+):
     """
     Evaluates market data freshness and validity for a given price observation.
     
@@ -2027,6 +2041,7 @@ def determine_market_freshness(price, obs_time, current_ny=None, session_status=
         session_status: Market session ("OPEN", "PRE-MARKET", "AFTER-HOURS", "CLOSED"). Defaults to get_market_status(current_ny).
         max_stale_seconds: Maximum age in seconds before an observation in an active session is marked STALE (default: 1200s / 20 mins).
         source: Provider source identity (e.g. BATCH_QUOTE, FAST_INFO, INTRADAY_CHART).
+        symbol: Optional ticker symbol (used only to recognize delayed global-hours CBOE indices).
         
     Returns:
         (price_validity, freshness)
@@ -2076,7 +2091,10 @@ def determine_market_freshness(price, obs_time, current_ny=None, session_status=
 
     if session_status == "OPEN":
         # During regular hours (09:30 - 16:00)
+        sym_u = str(symbol or "").strip().upper()
         if obs_dt.time() < time(9, 30):
+            if sym_u in _DELAYED_PREOPEN_INDEX_SYMBOLS and age_seconds <= max_stale_seconds:
+                return ("VALID", "DELAYED")
             return ("STALE", "STALE")
         if age_seconds > max_stale_seconds:
             return ("STALE", "STALE")
@@ -4818,7 +4836,8 @@ def _build_quote_cache_candidate(
         obs_time=obs_time,
         current_ny=now_ny,
         session_status=status,
-        source=price_source
+        source=price_source,
+        symbol=symbol,
     )
     updates["price_sources"] = price_source
     updates["observation_times"] = obs_time.isoformat() if obs_time else None
@@ -5383,6 +5402,7 @@ def _build_metric_cache_candidate(
             current_ny=now_ny,
             session_status=status,
             source=prov.source,
+            symbol=sym,
         )
         updates["prices"] = price
         updates["observation_times"] = obs_ny.isoformat()
@@ -5580,6 +5600,7 @@ def refresh_cached_symbol_state(symbol: str, status: str, now_ny: Optional[datet
         current_ny=now_ny,
         session_status=status,
         source=cache.price_sources.get(symbol),
+        symbol=symbol,
     )
     cache.session[symbol] = status
     cache.session_liquidity[symbol] = liquidity

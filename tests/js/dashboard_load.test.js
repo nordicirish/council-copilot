@@ -4198,7 +4198,7 @@ async function main() {
         check('Research UI redesign: 7 semantic cards, View Results backtest card, HMM state bars, Today warning, and session auto-schedule', () => {
             const cards = window.document.querySelectorAll('#research-content article.colab-card');
             assert.strictEqual(cards.length, 7, `Expected 7 organized Research cards, got ${cards.length}`);
-            ['vol_surface', 'sec_nlp', 'tail_risk', 'regime_hmm', 'quant_scout'].forEach((job) => {
+            ['vol_surface', 'sec_nlp', 'tail_risk', 'regime_hmm', 'quant_scout', 'news_digest'].forEach((job) => {
                 const cbs = window.document.querySelectorAll(`.colab-sched-job-cb[data-sched-job="${job}"]`);
                 assert(cbs.length === 1 && cbs[0].closest(`[data-colab-card="${job}"]`), `${job} should have one Auto checkbox, on its own card`);
             });

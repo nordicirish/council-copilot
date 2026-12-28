@@ -990,9 +990,9 @@
                                 <!-- ─── Session Auto-Schedule Bar ─── -->
                                 <div class="colab-schedule-bar" id="colab-schedule-bar">
                                     <div class="colab-schedule-main">
-                                        <label class="colab-switch-label" title="Automatically refresh selected low-cost Colab insights up to 3 times per US market session (09:45, 12:30, 15:15 ET Mon–Fri). Heavy L4 News Digest and multi-year Backtests stay manual.">
+                                        <label class="colab-switch-label" title="Automatically refresh selected Colab insights during US market sessions (09:15 pre-market News Digest, plus 09:45, 12:30, 15:15 ET Mon–Fri). Multi-year Backtests stay manual.">
                                             <input type="checkbox" switch id="colab-auto-schedule-toggle" class="colab-switch-input">
-                                            <span>Auto-run during US session (09:45 · 12:30 · 15:15 ET)</span>
+                                            <span>Auto-run during US session (09:15 · 09:45 · 12:30 · 15:15 ET)</span>
                                         </label>
                                         <span class="card-hint">Runs the jobs with <strong>Auto</strong> ticked below</span>
                                     </div>
@@ -1129,7 +1129,9 @@
                                         </header>
                                         <div id="colab-news-digest-meta" class="colab-digest-meta">Headline summaries, sentiment and earnings tone for 500+ stocks.</div>
                                         <footer class="colab-card-footer">
-                                            <span class="colab-card-cadence">Uses L4 compute units</span>
+                                            <label class="colab-card-auto" title="L4 GPU (T4 fallback, ~12m) · Runs 09:15 (pre-market) &amp; 12:30 ET">
+                                                <input type="checkbox" class="colab-sched-job-cb" data-sched-job="news_digest" checked> Auto 2×/day
+                                            </label>
                                             <button id="colab-run-news-digest-btn" type="button" class="glow-btn outline mini"
                                                 title="Scan headlines for 500+ stocks and summarise the top movers &amp; earnings reporters with an open-weight model on a cloud L4 GPU (~10–15 min, uses Colab compute units; not part of Refresh All)">▶ Run Digest</button>
                                         </footer>
@@ -1457,7 +1459,7 @@
     <script src="watchlist_scout.js?v=19.76"></script>
     <script src="macro_analytics.js?v=19.76"></script>
     <script src="action_brief.js?v=19.77"></script>
-    <script src="research_digest.js?v=19.81"></script>
+    <script src="research_digest.js?v=19.82"></script>
     <script src="market_table.js?v=19.80"></script>
     <script src="app.js?v=19.79"></script>
     <script src="sector_rotation.js?v=19.75"></script>

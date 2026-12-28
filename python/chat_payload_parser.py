@@ -113,8 +113,11 @@ def is_halted_execution_payload(raw_json: str) -> Optional[str]:
 
     ep = parsed.get("EXECUTION_PAYLOAD") if isinstance(parsed.get("EXECUTION_PAYLOAD"), dict) else parsed
     runtime_flags = ep.get("runtime_flags") if isinstance(ep.get("runtime_flags"), dict) else {}
-    if runtime_flags.get("halt_active") is True or runtime_flags.get("data_gap") is True:
-        return "Council halt / data-gap veto active"
+    # Only an explicit Council halt (or state-absence/truncation veto below) blocks execution.
+    # A partial `data_gap: true` flag (e.g. delayed/stale ^VVIX while held equities are live)
+    # is advisory metadata per Missing Data Protocol and must not override live TRIM/HOLD actions.
+    if runtime_flags.get("halt_active") is True:
+        return "Council halt active"
 
     state_ctx = ep.get("state_context") if isinstance(ep.get("state_context"), dict) else {}
     state_status = str(state_ctx.get("status", "")).upper()

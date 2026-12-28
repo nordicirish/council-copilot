@@ -227,18 +227,33 @@ class TestColabSessionAutoScheduler(unittest.TestCase):
             mgr = colab_jobs.ColabJobManager(cache_dir=td, service_provider=lambda: fake_hmm_svc)
             init_st = mgr.get_schedule_status()
             self.assertFalse(init_st["enabled"])
-            self.assertEqual(init_st["slots_et"], ["09:45", "12:30", "15:15"])
+            self.assertEqual(init_st["slots_et"], ["09:15", "09:45", "12:30", "15:15"])
+            self.assertIn("news_digest", init_st["allowed_jobs"])
+            self.assertEqual(init_st["job_slots_et"]["news_digest"], ["09:15", "12:30"])
 
-            # Reject heavy/manual jobs from intraday auto-schedule
-            with self.assertRaises(ValueError):
-                mgr.update_schedule(enabled=True, jobs=["news_digest"])
+            # Reject manual-only multi-year walk-forward backtests from intraday auto-schedule
             with self.assertRaises(ValueError):
                 mgr.update_schedule(enabled=True, jobs=["walk_forward"])
 
-            # Persist valid selection
-            updated = mgr.update_schedule(enabled=True, jobs=["vol_surface", "sec_nlp", "tail_risk"])
+            # Persist valid selection including news_digest
+            updated = mgr.update_schedule(enabled=True, jobs=["vol_surface", "sec_nlp", "tail_risk", "news_digest"])
             self.assertTrue(updated["enabled"])
-            self.assertEqual(updated["jobs"], ["vol_surface", "sec_nlp", "tail_risk"])
+            self.assertEqual(updated["jobs"], ["vol_surface", "sec_nlp", "tail_risk", "news_digest"])
+
+            # Pre-market 09:15 ET slot dispatches only news_digest (catching pre-market press releases)
+            tue_0918 = dt.datetime(2026, 12, 22, 9, 18, tzinfo=ny)
+            self.assertEqual(mgr.active_session_slot(tue_0918), ("2026-12-22@09:15", "09:15"))
+            pre_dispatched = []
+            with patch.object(
+                mgr,
+                "run_pipeline",
+                side_effect=lambda **kw: pre_dispatched.append(kw) or {"state": "running"},
+            ):
+                pre_run = mgr.run_scheduled_slot_if_due(now=tue_0918, daemon=False)
+            self.assertIsNotNone(pre_run)
+            self.assertEqual(len(pre_dispatched), 1)
+            self.assertEqual(pre_dispatched[0]["job_types"], ["news_digest"])
+            self.assertEqual(pre_dispatched[0]["trigger"], "session_schedule")
 
             # Slot matching: Tue 15:20 ET is inside 15:15 slot; Sat 10:00 ET is weekend (None)
             tue_1520 = dt.datetime(2026, 12, 22, 15, 20, tzinfo=ny)
@@ -246,7 +261,8 @@ class TestColabSessionAutoScheduler(unittest.TestCase):
             self.assertEqual(mgr.active_session_slot(tue_1520), ("2026-12-22@15:15", "15:15"))
             self.assertIsNone(mgr.active_session_slot(sat_1000))
 
-            # Due run at 15:15 dispatches vol_surface, sec_nlp (use_llm=True L4 default), tail_risk once (idempotent)
+            # Due run at 15:15 dispatches vol_surface, sec_nlp (use_llm=True L4 default), tail_risk once (idempotent);
+            # news_digest is excluded from the 15:15 slot.
             dispatched = []
             with patch.object(
                 mgr,

@@ -81,17 +81,20 @@ STARTUP_PIPELINE_ORDER: Tuple[str, ...] = (
 )
 
 NY_TZ = ZoneInfo("America/New_York")
-SESSION_AUTO_SLOTS_ET: Tuple[str, ...] = ("09:45", "12:30", "15:15")
-SESSION_AUTO_ALLOWED_JOBS: Tuple[str, ...] = ("vol_surface", "sec_nlp", "tail_risk", "regime_hmm", "quant_scout")
-# Which slots each auto-eligible job runs on: fast/intraday jobs on all 3; tail_risk & regime_hmm open+preclose; scout open+midday.
+SESSION_AUTO_SLOTS_ET: Tuple[str, ...] = ("09:15", "09:45", "12:30", "15:15")
+SESSION_AUTO_ALLOWED_JOBS: Tuple[str, ...] = ("vol_surface", "sec_nlp", "tail_risk", "regime_hmm", "quant_scout", "news_digest")
+# Which slots each auto-eligible job runs on: news_digest starts pre-market (09:15) to catch
+# overnight/pre-market press releases plus midday (12:30); fast/intraday jobs on 3 RTH slots;
+# tail_risk & regime_hmm open+preclose; scout open+midday.
 SESSION_AUTO_JOB_SLOTS: Dict[str, Tuple[str, ...]] = {
     "vol_surface": ("09:45", "12:30", "15:15"),
     "sec_nlp": ("09:45", "12:30", "15:15"),
     "tail_risk": ("09:45", "15:15"),
     "regime_hmm": ("09:45", "15:15"),
     "quant_scout": ("09:45", "12:30"),
+    "news_digest": ("09:15", "12:30"),
 }
-DEFAULT_SESSION_AUTO_JOBS: Tuple[str, ...] = ("vol_surface", "sec_nlp", "tail_risk", "regime_hmm", "quant_scout")
+DEFAULT_SESSION_AUTO_JOBS: Tuple[str, ...] = ("vol_surface", "sec_nlp", "tail_risk", "regime_hmm", "quant_scout", "news_digest")
 SESSION_SCHEDULER_POLL_SECONDS = 60
 SCHEDULE_FILENAME = "colab_schedule.json"
 
@@ -1006,20 +1009,29 @@ class ColabJobManager:
         return state
 
     @staticmethod
-    def compute_next_slot_et(now: Optional[datetime] = None) -> str:
-        """Returns the next upcoming US Mon-Fri ET slot label (e.g. '2026-12-23 09:45 ET')."""
+    def compute_next_slot_et(now: Optional[datetime] = None, jobs: Optional[Sequence[str]] = None) -> str:
+        """Returns the next upcoming US Mon-Fri ET slot label (e.g. 'Today 09:15 ET')."""
         eff = (now or datetime.now(NY_TZ)).astimezone(NY_TZ)
+        if jobs:
+            active_slots = tuple(
+                s for s in SESSION_AUTO_SLOTS_ET
+                if any(s in SESSION_AUTO_JOB_SLOTS.get(j, ()) for j in jobs)
+            )
+        else:
+            active_slots = SESSION_AUTO_SLOTS_ET
+        if not active_slots:
+            active_slots = SESSION_AUTO_SLOTS_ET
         for day_offset in range(0, 8):
             cand_day = eff.date() + timedelta(days=day_offset)
             if cand_day.weekday() >= 5:
                 continue
-            for slot in SESSION_AUTO_SLOTS_ET:
+            for slot in active_slots:
                 hh, mm = (int(x) for x in slot.split(":"))
                 slot_dt = datetime(cand_day.year, cand_day.month, cand_day.day, hh, mm, tzinfo=NY_TZ)
                 if slot_dt > eff:
                     day_lbl = "Today" if day_offset == 0 else ("Tomorrow" if day_offset == 1 else cand_day.strftime("%a %m-%d"))
                     return f"{day_lbl} {slot} ET"
-        return "09:45 ET"
+        return f"{active_slots[0]} ET"
 
     @staticmethod
     def active_session_slot(now: Optional[datetime] = None, window_minutes: int = 20) -> Optional[Tuple[str, str]]:
@@ -1042,7 +1054,7 @@ class ColabJobManager:
             **st,
             "allowed_jobs": list(SESSION_AUTO_ALLOWED_JOBS),
             "job_slots_et": {k: list(v) for k, v in SESSION_AUTO_JOB_SLOTS.items()},
-            "next_slot_et": self.compute_next_slot_et(now=now),
+            "next_slot_et": self.compute_next_slot_et(now=now, jobs=st.get("jobs")),
         }
 
     def update_schedule(

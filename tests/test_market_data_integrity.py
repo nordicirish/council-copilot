@@ -179,6 +179,36 @@ class TestMarketDataIntegrity(unittest.TestCase):
         self.assertEqual(validity_c, "VALID")
         self.assertEqual(freshness_c, "CURRENT")
 
+        # Case D: Delayed CBOE volatility index (^VIX) with same-day 09:25 ET print at 09:40 ET
+        # is VALID/DELAYED (within 20m), whereas an equity pre-market print or prior-day ^VVIX stays STALE.
+        open_clock = datetime(2026, 6, 17, 9, 40, 0, tzinfo=self.ny_tz)
+        preopen_same_day = datetime(2026, 6, 17, 9, 25, 0, tzinfo=self.ny_tz)
+        too_old_preopen = datetime(2026, 6, 17, 9, 0, 0, tzinfo=self.ny_tz)
+        self.assertEqual(
+            determine_market_freshness(
+                price=16.88, obs_time=preopen_same_day, current_ny=open_clock, session_status="OPEN", symbol="^VIX"
+            ),
+            ("VALID", "DELAYED"),
+        )
+        self.assertEqual(
+            determine_market_freshness(
+                price=16.88, obs_time=too_old_preopen, current_ny=open_clock, session_status="OPEN", symbol="^VIX"
+            ),
+            ("STALE", "STALE"),
+        )
+        self.assertEqual(
+            determine_market_freshness(
+                price=79.12, obs_time=prior_day_close, current_ny=open_clock, session_status="OPEN", symbol="^VVIX"
+            ),
+            ("STALE", "STALE"),
+        )
+        self.assertEqual(
+            determine_market_freshness(
+                price=500.0, obs_time=preopen_same_day, current_ny=open_clock, session_status="OPEN", symbol="SPY"
+            ),
+            ("STALE", "STALE"),
+        )
+
     # -------------------------------------------------------------------------
     # Test 5: Valid observations during market closures are not rejected
     # -------------------------------------------------------------------------

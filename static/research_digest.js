@@ -717,7 +717,7 @@ async function saveColabScheduleFromUI() {
         _setColabJobStatus(
             [jobStatusEl],
             enabled
-                ? `Session auto-schedule enabled (${jobs.length} jobs · Next: ${(data.schedule && data.schedule.next_slot_et) || '09:45 ET'}).`
+                ? `Session auto-schedule enabled (${jobs.length} jobs · Next: ${(data.schedule && data.schedule.next_slot_et) || '09:15 ET'}).`
                 : 'Saved. Auto-run is off, so jobs only run when you start them.',
             'status-message inline-feedback colab-feedback-bar active text-green'
         );

@@ -220,6 +220,9 @@ class TestColabCalibrationAndStageD(unittest.TestCase):
         self.assertEqual(slim[0]["price_validity"], "UNAVAILABLE")
         self.assertEqual(slim[0]["freshness"], "UNAVAILABLE")
         self.assertIsNotNone(chat_payload_parser.is_halted_execution_payload(json.dumps({"runtime_flags": {"halt_active": True}})))
+        # Partial data_gap alone (without halt_active or state-absence veto) must not hard-block the Council.
+        self.assertIsNone(chat_payload_parser.is_halted_execution_payload(json.dumps({"runtime_flags": {"data_gap": True, "halt_active": False}})))
+        self.assertIsNone(chat_payload_parser.is_halted_execution_payload(json.dumps({"runtime_flags": {"data_gap": True}})))
         self.assertIs(web_server._is_halted_execution_payload, chat_payload_parser.is_halted_execution_payload)
 
         self.assertFalse(os.path.exists("scratch"))
