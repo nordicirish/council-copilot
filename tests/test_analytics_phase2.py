@@ -1745,6 +1745,22 @@ class TestBacktesterAndSecEdgar(unittest.TestCase):
         deep = {"a": {"b": {"c": {"d": {"e": {"f": {"g": {"agreement_score_sa": 0.88}}}}}}}}
         self.assertEqual(extract_agreement_score_with_status(json.dumps(deep), ""), (None, "MISSING"))
 
+        # 8. Per-ticker/per-item S_A inside lists or item containers must NOT collide with turn-level S_A
+        per_ticker_payload = json.dumps({
+            "EXECUTION_PAYLOAD": {
+                "risk_metrics": {"agreement_score_sa": 0.82, "agreement_score_basis": "debate"},
+                "portfolio_snapshot": [
+                    {"ticker": "MP", "shares": 15, "agreement_score_sa": 0.91},
+                    {"ticker": "UMAC", "shares": 1333, "agreement_score_sa": 0.68},
+                ],
+                "recommendations": [
+                    {"ticker": "KOPN", "action": "TRIM", "s_a": 0.77},
+                ],
+                "council_debate": {"bullish": "ok", "s_a": "high"},
+            }
+        })
+        self.assertEqual(extract_agreement_score_with_status(per_ticker_payload, ""), (0.82, "VALID"))
+
     def test_dependence_aware_independence_clustering_and_ci_across_tickers_and_orderings(self):
         """Overlapping 5-session windows across different tickers or shared dates must collapse into
         disjoint market-window clusters, produce order-independent stats, refuse to manufacture CIs

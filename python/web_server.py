@@ -121,6 +121,7 @@ try:
         build_market_evidence_snapshot,
         extract_agreement_basis,
         extract_agreement_score,
+        diagnose_agreement_score_payload,
         extract_agreement_score_with_status,
         extract_chat_recommendations,
         infer_alert_action,
@@ -153,6 +154,7 @@ except ImportError:
         build_market_evidence_snapshot,
         extract_agreement_basis,
         extract_agreement_score,
+        diagnose_agreement_score_payload,
         extract_agreement_score_with_status,
         extract_chat_recommendations,
         infer_alert_action,
@@ -1052,8 +1054,15 @@ def _log_chat_recommendations(
             agreement_sa_status = "INVALID"
     agreement_basis = extract_agreement_basis(raw_payload_json) if agreement_sa_status == "VALID" else None
     if agreement_sa_status != "VALID":
+        sa_diag = ""
+        try:
+            reason = diagnose_agreement_score_payload(raw_payload_json, response_text)
+            if reason:
+                sa_diag = f" ({reason})"
+        except Exception:
+            sa_diag = ""
         framework.log(
-            f"[System] Council reply S_A status={agreement_sa_status}; logging "
+            f"[System] Council reply S_A status={agreement_sa_status}{sa_diag}; logging "
             f"{len(recos)} recommendation(s) without agreement_score_sa."
         )
     recos = list({r["ticker"]: r for r in reversed(recos)}.values())[::-1]

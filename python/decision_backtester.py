@@ -344,6 +344,30 @@ def extract_chat_recommendations(
 
 _SA_KEYS = ("agreement_score_sa", "agreement_score", "s_a")
 _SA_STATUS_VALUES = frozenset({"VALID", "MISSING", "INVALID"})
+# Nested containers holding per-ticker, per-position, or per-subagent items rather than
+# turn-level Council consensus S_A aliases. Descending into lists or these containers caused
+# per-ticker scores (e.g. portfolio_snapshot[i].agreement_score_sa) to collide with
+# risk_metrics.agreement_score_sa and falsely fail-closed the entire turn as INVALID.
+_SA_SKIP_CONTAINERS = frozenset({
+    "portfolio_snapshot",
+    "positions",
+    "holdings",
+    "watchlist",
+    "watched_tickers",
+    "recommendations",
+    "directives",
+    "ticker_directives",
+    "decisions",
+    "actions",
+    "active_orders",
+    "trailing_stop_audit",
+    "council_debate",
+    "subagents",
+    "per_ticker_sa",
+    "agreement_score_by_ticker",
+    "ticker_scores",
+    "votes",
+})
 _SA_TEXT_RE = re.compile(
     r"(?:agreement[\s_]*score(?:[\s_]*\(?s[\s_]*a\)?)?|\bs[\s_]*a\b)\s*[:=]\s*\**\s*([^\s,;*`()\[\]]+)",
     re.IGNORECASE,
@@ -357,45 +381,88 @@ def _valid_sa(val: Any) -> Optional[float]:
     return round(f, 4) if f is not None and 0.0 <= f <= 1.0 else None
 
 
+def _collect_turn_sa_fields(node: Any, depth: int = 0) -> Tuple[List[Tuple[str, float]], List[Tuple[str, str]]]:
+    """Collects turn-level S_A fields as `(valid_entries, invalid_entries)` with dotted paths.
+
+    Traversal-order independent within depth `<= 6`. Skips lists and per-ticker/per-agent
+    containers (`_SA_SKIP_CONTAINERS`) so item-level scores never collide with the turn-level
+    consensus score (`risk_metrics.agreement_score_sa`).
+    """
+    valid_entries: List[Tuple[str, float]] = []
+    invalid_entries: List[Tuple[str, str]] = []
+
+    def _collect(cur: Any, cur_depth: int, prefix: str) -> None:
+        if cur_depth > 6 or not isinstance(cur, dict):
+            return
+        for key, value in cur.items():
+            key_str = str(key).strip()
+            key_low = key_str.lower()
+            path = f"{prefix}.{key_str}" if prefix else key_str
+            if key_low in _SA_KEYS:
+                if value is None or (isinstance(value, str) and not value.strip()):
+                    continue
+                found = _valid_sa(value)
+                if found is not None:
+                    valid_entries.append((path, found))
+                else:
+                    invalid_entries.append((path, type(value).__name__ if isinstance(value, (dict, list)) else repr(value)[:40]))
+            elif key_low in _SA_SKIP_CONTAINERS:
+                continue
+            elif isinstance(value, dict):
+                _collect(value, cur_depth + 1, path)
+
+    _collect(node, depth, "")
+    return valid_entries, invalid_entries
+
+
 def _find_sa_with_status(node: Any, depth: int = 0) -> Tuple[Optional[float], str]:
-    """Search parsed payload JSON for all explicit S_A fields and classify as VALID, INVALID, or MISSING.
+    """Search parsed payload JSON for all explicit turn-level S_A fields and classify as VALID, INVALID, or MISSING.
 
     Traversal-order independent and fail-closed within the permitted depth (`<= 6`):
     - `None` or blank string counts as absent.
-    - Any explicitly supplied malformed, non-finite, boolean, or out-of-range S_A value makes
-      the payload `INVALID`, even if another alias contains a valid value.
-    - Multiple valid S_A fields with differing numeric values fail closed as `INVALID`.
+    - Lists and per-ticker/per-agent containers (`_SA_SKIP_CONTAINERS`) are excluded so per-ticker
+      scores do not conflict with turn-level `risk_metrics.agreement_score_sa`.
+    - Any explicitly supplied malformed, non-finite, boolean, or out-of-range turn-level S_A value
+      makes the payload `INVALID`, even if another alias contains a valid value.
+    - Multiple valid turn-level S_A fields with differing numeric values fail closed as `INVALID`.
     - One valid value (or multiple aliases agreeing on the exact same value) returns `(score, "VALID")`.
     """
-    valid_values: set = set()
-    saw_invalid = False
-
-    def _collect(cur: Any, cur_depth: int) -> None:
-        nonlocal saw_invalid
-        if cur_depth > 6:
-            return
-        if isinstance(cur, dict):
-            for key, value in cur.items():
-                if str(key).strip().lower() in _SA_KEYS:
-                    if value is None or (isinstance(value, str) and not value.strip()):
-                        continue
-                    found = _valid_sa(value)
-                    if found is not None:
-                        valid_values.add(found)
-                    else:
-                        saw_invalid = True
-                else:
-                    _collect(value, cur_depth + 1)
-        elif isinstance(cur, list):
-            for value in cur:
-                _collect(value, cur_depth + 1)
-
-    _collect(node, depth)
-    if saw_invalid or len(valid_values) > 1:
+    valid_entries, invalid_entries = _collect_turn_sa_fields(node, depth=depth)
+    valid_values = {v for _, v in valid_entries}
+    if invalid_entries or len(valid_values) > 1:
         return None, "INVALID"
     if len(valid_values) == 1:
         return next(iter(valid_values)), "VALID"
     return None, "MISSING"
+
+
+def diagnose_agreement_score_payload(raw_payload_json: Optional[str], response_text: str = "") -> str:
+    """Returns a concise, secret-free diagnostic explaining why S_A was MISSING or INVALID."""
+    if isinstance(raw_payload_json, str) and raw_payload_json.strip():
+        try:
+            parsed = json.loads(raw_payload_json)
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            valid_entries, invalid_entries = _collect_turn_sa_fields(parsed)
+            valid_values = {v for _, v in valid_entries}
+            if invalid_entries:
+                details = ", ".join(f"{p}={v}" for p, v in invalid_entries[:4])
+                return f"invalid payload value(s): {details}"
+            if len(valid_values) > 1:
+                details = ", ".join(f"{p}={v}" for p, v in valid_entries[:4])
+                return f"conflicting turn-level payload values: {details}"
+            if len(valid_values) == 1:
+                return "valid"
+    if isinstance(response_text, str) and response_text:
+        bad_tokens = []
+        for m in _SA_TEXT_RE.finditer(response_text):
+            tok = m.group(1).rstrip(".:;")
+            if tok and _valid_sa(tok) is None:
+                bad_tokens.append(repr(tok)[:30])
+        if bad_tokens:
+            return f"invalid text token(s): {', '.join(bad_tokens[:3])}"
+    return "no S_A field present"
 
 
 def _find_sa(node: Any, depth: int = 0) -> Optional[float]:

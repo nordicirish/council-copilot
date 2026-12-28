@@ -1954,7 +1954,9 @@ USER_FACING_RULE_ID_INSTRUCTION = (
 
 # Amendment A-2: every reply states an agreement score, labelled so an estimate is not read as a vote.
 AGREEMENT_SCORE_INSTRUCTION = (
-    "The EXECUTION_PAYLOAD must always include risk_metrics.agreement_score_sa, a number from 0 to 1 (never null), "
+    "The EXECUTION_PAYLOAD must always include risk_metrics.agreement_score_sa as a single decimal number "
+    "from 0 to 1 (e.g. 0.78, never null, never a percentage string or object; do not repeat conflicting "
+    'agreement_score_sa or s_a values elsewhere at the top level of EXECUTION_PAYLOAD), '
     'and risk_metrics.agreement_score_basis: "debate" if the score comes from subagent votes in this turn, '
     'otherwise "estimate" for your own judgement of how strongly the evidence agrees. Never default the score to 1.0.'
 )
