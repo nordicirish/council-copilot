@@ -1084,6 +1084,7 @@ class AlertSentinel:
                 "interval_sec": int(self._config["interval_sec"]),
                 "market_hours_only": bool(self._config["market_hours_only"]),
                 "peak_predictor_enabled": bool(self._config.get("peak_predictor_enabled", False)),
+                "daily_demand_ob_enabled": bool(self._config.get("daily_demand_ob_enabled", False)),
                 "model_chain": list(self._config["model_chain"]),
                 "antigravity_model": self._config["antigravity_model"],
                 "api_key_configured": api_key_configured,

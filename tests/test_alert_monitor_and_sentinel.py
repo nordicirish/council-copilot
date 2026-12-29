@@ -1275,6 +1275,7 @@ class TestAlertAccuracyFixes(unittest.TestCase):
             sentinel = AlertSentinel(alert_monitor=self.monitor, config_path=cfg_path)
             cfg = sentinel.update_config({"enabled": True, "provider": "deterministic", "daily_demand_ob_enabled": True}, persist=True)
             self.assertTrue(cfg["daily_demand_ob_enabled"])
+            self.assertTrue(sentinel.get_status()["daily_demand_ob_enabled"])
             res = sentinel.run_once(snapshot=snap, force=True, now_ts=9000.0)
             self.assertEqual(res["status"], "OK")
             armed = [r for r in self.monitor.get_dashboard_payload()["rules"] if r.get("source") == "sentinel"]
