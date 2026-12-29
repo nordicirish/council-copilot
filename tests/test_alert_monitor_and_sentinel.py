@@ -1176,6 +1176,111 @@ class TestAlertAccuracyFixes(unittest.TestCase):
         self.assertNotIn("spy_price", fired2[0])
         self.assertNotIn("spy_observed_at_utc", fired2[0])
 
+    def test_optional_advisory_daily_demand_ob_watchlist_trigger(self):
+        snap = {
+            "status": "OPEN",
+            "local_storage_state": {
+                "mutable_state": {
+                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "100", "wac": "12.0"}],
+                }
+            },
+            "tickers": [
+                # Held ticker with confluent fresh 1d Bullish OB -> must NEVER arm Entry: Daily Demand OB
+                {
+                    **_valid_tick("UMAC", 12.50, vwap=12.40, hod=12.80),
+                    "order_blocks": {
+                        "status": "OK",
+                        "nearest_support_ob": {
+                            "tf": "1d", "kind": "BULLISH", "status": "FRESH",
+                            "low": 11.70, "high": 12.10, "confluence": ["POC", "MA50"], "vol_ratio": 2.2,
+                        },
+                    },
+                },
+                # Watchlist ticker with fresh confluent 1d Bullish OB 3.2% below spot -> ARMS advisory trigger
+                {
+                    **_valid_tick("CEG", 100.00, vwap=100.10, hod=102.00, rsi=55.0),
+                    "order_blocks": {
+                        "status": "OK",
+                        "nearest_support_ob": {
+                            "tf": "1d", "kind": "BULLISH", "status": "FRESH",
+                            "low": 94.50, "high": 96.80, "confluence": ["POC", "PDL"], "vol_ratio": 2.0,
+                        },
+                    },
+                },
+                # Watchlist ticker with STANDALONE (no confluence) OB -> must NOT arm
+                {
+                    **_valid_tick("PANW", 200.00, vwap=200.10, hod=205.00, rsi=50.0),
+                    "order_blocks": {
+                        "status": "OK",
+                        "nearest_support_ob": {
+                            "tf": "1d", "kind": "BULLISH", "status": "FRESH",
+                            "low": 190.00, "high": 194.00, "confluence": [], "vol_ratio": 2.1,
+                        },
+                    },
+                },
+                # Watchlist ticker with 15m OB -> must NOT arm
+                {
+                    **_valid_tick("F", 10.00, vwap=10.01, hod=10.20, rsi=50.0),
+                    "order_blocks": {
+                        "status": "OK",
+                        "nearest_support_ob": {
+                            "tf": "15m", "kind": "BULLISH", "status": "FRESH",
+                            "low": 9.50, "high": 9.70, "confluence": ["VWAP"], "vol_ratio": 2.0,
+                        },
+                    },
+                },
+                # Watchlist ticker with TESTED (not FRESH) 1d OB -> must NOT arm
+                {
+                    **_valid_tick("UAMY", 5.00, vwap=5.01, hod=5.20, rsi=50.0),
+                    "order_blocks": {
+                        "status": "OK",
+                        "nearest_support_ob": {
+                            "tf": "1d", "kind": "BULLISH", "status": "TESTED",
+                            "low": 4.70, "high": 4.85, "confluence": ["POC"], "vol_ratio": 2.0,
+                        },
+                    },
+                },
+            ],
+        }
+
+        payload = alert_sentinel.build_public_technicals_payload(snap)
+        by_sym = {t["ticker"]: t for t in payload["tickers"]}
+        self.assertIn("daily_demand_ob", by_sym["CEG"])
+        self.assertIn("daily_demand_ob", by_sym["UMAC"])
+        self.assertNotIn("daily_demand_ob", by_sym["PANW"])
+        self.assertNotIn("daily_demand_ob", by_sym["F"])
+        self.assertNotIn("daily_demand_ob", by_sym["UAMY"])
+
+        # Disabled by default -> zero Daily Demand OB triggers
+        rules_off = alert_sentinel.build_deterministic_triggers(
+            payload, peak_predictor_enabled=False, held_tickers={"UMAC"}, daily_demand_ob_enabled=False
+        )
+        self.assertFalse(any("Daily Demand OB" in str(r.get("label", "")) for r in rules_off))
+
+        # Enabled -> ONLY unheld watchlist CEG gets the advisory crosses_below trigger at ob_high (96.80)
+        rules_on = alert_sentinel.build_deterministic_triggers(
+            payload, peak_predictor_enabled=False, held_tickers={"UMAC"}, daily_demand_ob_enabled=True
+        )
+        ob_rules = [r for r in rules_on if "Daily Demand OB" in str(r.get("label", ""))]
+        self.assertEqual(len(ob_rules), 1)
+        self.assertEqual(ob_rules[0]["ticker"], "CEG")
+        self.assertEqual(ob_rules[0]["op"], "crosses_below")
+        self.assertEqual(ob_rules[0]["target"], 96.80)
+        self.assertEqual(ob_rules[0]["severity"], "info")
+        self.assertIn("POC+PDL", ob_rules[0]["label"])
+
+        # End-to-end via AlertSentinel config persistence
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg_path = os.path.join(tmpdir, "sentinel_cfg.json")
+            sentinel = AlertSentinel(alert_monitor=self.monitor, config_path=cfg_path)
+            cfg = sentinel.update_config({"enabled": True, "provider": "deterministic", "daily_demand_ob_enabled": True}, persist=True)
+            self.assertTrue(cfg["daily_demand_ob_enabled"])
+            res = sentinel.run_once(snapshot=snap, force=True, now_ts=9000.0)
+            self.assertEqual(res["status"], "OK")
+            armed = [r for r in self.monitor.get_dashboard_payload()["rules"] if r.get("source") == "sentinel"]
+            self.assertTrue(any(r["ticker"] == "CEG" and "Daily Demand OB" in r["label"] for r in armed))
+            self.assertFalse(any(r["ticker"] == "UMAC" and "Daily Demand OB" in r["label"] for r in armed))
+
 
 if __name__ == "__main__":
     unittest.main()

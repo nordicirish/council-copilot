@@ -33,6 +33,7 @@ VALID_STUDY_TYPES: Tuple[str, ...] = (
     "gap_behavior",
     "vwap_reversion",
     "regime_forward_returns",
+    "order_block_reactions",
 )
 VALID_COMPUTE_TARGETS: Tuple[str, ...] = ("local", "colab")
 
@@ -619,6 +620,450 @@ def evaluate_regime_forward_returns(
     }
 
 
+def _walk_forward_ob_timeframe(
+    df: pd.DataFrame,
+    *,
+    tf: str,
+    friction_pct: float,
+    horizons: Tuple[int, ...],
+    primary_horizon: int,
+    bootstrap_paths: int = 1000,
+    touch_cooldown_bars: int = 3,
+) -> Dict[str, Any]:
+    """Strictly causal walk-forward evaluation of Order Block touches (zero lookahead)."""
+    try:
+        import order_blocks as ob_mod
+    except ImportError:
+        from python import order_blocks as ob_mod
+
+    work = _normalize_ohlcv_df(df)
+    if work.empty or len(work) < 25:
+        return {"status": "insufficient_data", "tf": tf, "bars": int(len(work))}
+
+    opens = work["Open"].to_numpy(dtype=float)
+    highs = work["High"].to_numpy(dtype=float)
+    lows = work["Low"].to_numpy(dtype=float)
+    closes = work["Close"].to_numpy(dtype=float)
+    vols = work["Volume"].to_numpy(dtype=float) if "Volume" in work.columns else np.zeros(len(work), dtype=float)
+    n = len(work)
+
+    atr = ob_mod._compute_atr_array(highs, lows, closes, period=14)
+    vol_ratios = ob_mod._compute_vol_ratio_array(vols, period=20)
+    has_vol = float(np.nanmax(vols)) > 0.0
+    swing_wing = ob_mod.OB_SWING_PIVOT_WING
+    disp_mult = ob_mod.OB_DISPLACEMENT_ATR_MULT
+    min_vr = ob_mod.OB_MIN_VOL_RATIO
+
+    # Precompute causal MA50 (shifted by 1 so bar k only sees through k-1)
+    ma50_prev = pd.Series(closes).rolling(50, min_periods=20).mean().shift(1).to_numpy(dtype=float)
+
+    # Precompute causal session VWAP & prior-day H/L for 15m bars (shifted to bar k-1)
+    dates_arr = [ts.date() for ts in work.index]
+    causal_vwap = np.full(n, np.nan, dtype=float)
+    causal_pdh = np.full(n, np.nan, dtype=float)
+    causal_pdl = np.full(n, np.nan, dtype=float)
+    if tf == "15m":
+        prev_day_hi = np.nan
+        prev_day_lo = np.nan
+        cur_day = None
+        cur_hi = -np.inf
+        cur_lo = np.inf
+        cum_pv = 0.0
+        cum_v = 0.0
+        for idx_b in range(n):
+            d = dates_arr[idx_b]
+            if d != cur_day:
+                if cur_day is not None and math.isfinite(cur_hi) and math.isfinite(cur_lo):
+                    prev_day_hi = cur_hi
+                    prev_day_lo = cur_lo
+                cur_day = d
+                cur_hi = -np.inf
+                cur_lo = np.inf
+                cum_pv = 0.0
+                cum_v = 0.0
+            causal_pdh[idx_b] = prev_day_hi
+            causal_pdl[idx_b] = prev_day_lo
+            if cum_v > 0:
+                causal_vwap[idx_b] = cum_pv / cum_v
+            tp = (highs[idx_b] + lows[idx_b] + closes[idx_b]) / 3.0
+            cum_pv += tp * max(0.0, vols[idx_b])
+            cum_v += max(0.0, vols[idx_b])
+            cur_hi = max(cur_hi, highs[idx_b])
+            cur_lo = min(cur_lo, lows[idx_b])
+    else:
+        for idx_b in range(1, n):
+            causal_pdh[idx_b] = highs[idx_b - 1]
+            causal_pdl[idx_b] = lows[idx_b - 1]
+
+    # Causal pivot flags: pivot at p is only usable at bar k >= p + swing_wing
+    is_sh = np.zeros(n, dtype=bool)
+    is_sl = np.zeros(n, dtype=bool)
+    for p in range(swing_wing, n - swing_wing):
+        wh = highs[p - swing_wing : p + swing_wing + 1]
+        wl = lows[p - swing_wing : p + swing_wing + 1]
+        if highs[p] >= float(np.max(wh)) and highs[p] > float(np.min(wh)):
+            is_sh[p] = True
+        if lows[p] <= float(np.min(wl)) and lows[p] < float(np.max(wl)):
+            is_sl[p] = True
+
+    active_zones: List[Dict[str, Any]] = []
+    bull_events: List[Dict[str, Any]] = []
+    bear_events: List[Dict[str, Any]] = []
+    breaker_events: List[Dict[str, Any]] = []
+    used_origin_indices: set[int] = set()
+
+    def _causal_vap_poc_val_vah(bar_k: int) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+        if tf != "1d" or bar_k < 20:
+            return None, None, None
+        sub = work.iloc[bar_k - 20 : bar_k]
+        vap = ob_mod.compute_vap_levels(sub, lookback=20, bins=20, ny_dt=work.index[bar_k].to_pydatetime())
+        return vap.get("poc"), vap.get("val"), vap.get("vah")
+
+    min_k = swing_wing * 2 + 2
+    for k in range(min_k, n):
+        c_k = float(closes[k])
+        o_k = float(opens[k])
+        h_k = float(highs[k])
+        l_k = float(lows[k])
+        vr_k = float(vol_ratios[k])
+        atr_prev = float(atr[k - 1]) if math.isfinite(atr[k - 1]) else 0.0
+
+        # 1. Evaluate touches on ALREADY-CONFIRMED active zones (created at bos_idx < k)
+        next_active: List[Dict[str, Any]] = []
+        vap_cache_k: Optional[Tuple[Optional[float], Optional[float], Optional[float]]] = None
+
+        for z in active_zones:
+            z_low = float(z["low"])
+            z_high = float(z["high"])
+            kind = z["kind"]
+            status = z["status"]
+            last_touch_k = int(z.get("last_touch_k", -999))
+
+            touched = False
+            held = False
+            broken = False
+
+            if kind == "BULLISH":
+                if c_k < z_low:
+                    broken = True
+                    touched = (o_k >= z_low) or (highs[k - 1] >= z_low)
+                elif l_k <= z_high and h_k >= z_low:
+                    touched = (o_k >= z_low) or (highs[k - 1] > z_high)
+                    held = True
+            else:
+                if c_k > z_high:
+                    broken = True
+                    touched = (o_k <= z_high) or (lows[k - 1] <= z_high)
+                elif h_k >= z_low and l_k <= z_high:
+                    touched = (o_k <= z_high) or (lows[k - 1] < z_low)
+                    held = True
+
+            # Record touch event if cooldown elapsed and forward horizon exists
+            if touched and (k - last_touch_k) >= touch_cooldown_bars and (k + max(horizons)) < n:
+                # Causal confluence check strictly using bar <= k-1 levels
+                if vap_cache_k is None:
+                    vap_cache_k = _causal_vap_poc_val_vah(k)
+                poc_k, val_k, vah_k = vap_cache_k
+                refs = {
+                    "PDH": float(causal_pdh[k]) if math.isfinite(causal_pdh[k]) else None,
+                    "PDL": float(causal_pdl[k]) if math.isfinite(causal_pdl[k]) else None,
+                    "MA50": float(ma50_prev[k]) if math.isfinite(ma50_prev[k]) else None,
+                    "VWAP": float(causal_vwap[k]) if math.isfinite(causal_vwap[k]) else None,
+                    "POC": poc_k,
+                    "VAL": val_k,
+                    "VAH": vah_k,
+                }
+                z_mid = (z_low + z_high) / 2.0
+                tol = max(z_mid * 0.005, 0.25 * max(0.0, atr_prev))
+                conf_tags = [lbl for lbl, lv in refs.items() if lv is not None and lv > 0 and (z_low - tol) <= lv <= (z_high + tol)]
+
+                fwd_gross: Dict[int, float] = {}
+                for h_bars in horizons:
+                    raw_ret = ((float(closes[k + h_bars]) / c_k) - 1.0) * 100.0 if c_k > 0 else 0.0
+                    # Bullish OB = long bounce (+raw_ret); Bearish OB = resistance fade / trim alpha (-raw_ret)
+                    fwd_gross[h_bars] = raw_ret if kind == "BULLISH" else -raw_ret
+
+                # Optional intraday EOD reaction for 15m bars
+                eod_gross: Optional[float] = None
+                if tf == "15m":
+                    eod_idx = k
+                    while eod_idx + 1 < n and dates_arr[eod_idx + 1] == dates_arr[k]:
+                        eod_idx += 1
+                    if eod_idx > k and c_k > 0:
+                        raw_eod = ((float(closes[eod_idx]) / c_k) - 1.0) * 100.0
+                        eod_gross = raw_eod if kind == "BULLISH" else -raw_eod
+
+                ev = {
+                    "kind": kind,
+                    "status_at_touch": status,
+                    "held": bool(held),
+                    "confluent": bool(conf_tags),
+                    "confluence_tags": conf_tags,
+                    "fwd_gross": fwd_gross,
+                    "eod_gross": eod_gross,
+                }
+                if status == "BREAKER":
+                    breaker_events.append(ev)
+                elif kind == "BULLISH":
+                    bull_events.append(ev)
+                else:
+                    bear_events.append(ev)
+                z["last_touch_k"] = k
+
+            # Update lifecycle after bar k closes
+            if broken:
+                if status != "BREAKER" and ((not has_vol) or vr_k >= min_vr):
+                    z["kind"] = "BEARISH" if kind == "BULLISH" else "BULLISH"
+                    z["status"] = "BREAKER"
+                    z["last_touch_k"] = k
+                    next_active.append(z)
+                # else retired (MITIGATED)
+            else:
+                if touched and status == "FRESH":
+                    z["status"] = "TESTED"
+                next_active.append(z)
+
+        active_zones = next_active
+
+        # 2. Check if bar k completes a NEW causal BOS displacement confirming an Order Block
+        # Look back 1..OB_DISPLACEMENT_MAX_BARS for the last opposing origin candle
+        for dist in range(1, ob_mod.OB_DISPLACEMENT_MAX_BARS + 1):
+            orig = k - dist
+            if orig < swing_wing * 2 + 1 or orig in used_origin_indices:
+                continue
+            atr_i = float(atr[orig])
+            if atr_i <= 0 or not math.isfinite(atr_i):
+                continue
+
+            # Causal swing high/low strictly confirmed before origin bar `orig`
+            last_sh: Optional[float] = None
+            last_sl: Optional[float] = None
+            for p in range(orig - swing_wing, swing_wing - 1, -1):
+                if last_sh is None and is_sh[p]:
+                    last_sh = float(highs[p])
+                if last_sl is None and is_sl[p]:
+                    last_sl = float(lows[p])
+                if last_sh is not None and last_sl is not None:
+                    break
+
+            imp_slice = slice(orig + 1, k + 1)
+            peak_vr = float(max(vol_ratios[orig], float(np.max(vol_ratios[imp_slice]))))
+            if has_vol and peak_vr < min_vr:
+                continue
+
+            # Bullish OB candidate: orig is bearish, no bearish candle in orig+1..k, close[k] > last_sh
+            if (
+                closes[orig] < opens[orig]
+                and last_sh is not None
+                and c_k > last_sh
+                and all(closes[m] >= opens[m] for m in range(orig + 1, k + 1))
+                and (float(np.max(highs[imp_slice])) - highs[orig]) >= disp_mult * atr_i
+            ):
+                z_low = float(lows[orig])
+                z_high = float(highs[orig])
+                if (z_high - z_low) > ob_mod.OB_MAX_BODY_WICK_ATR * atr_i:
+                    z_high = float(max(opens[orig], closes[orig]))
+                if z_high > z_low:
+                    active_zones.append({"kind": "BULLISH", "low": z_low, "high": z_high, "status": "FRESH", "last_touch_k": -999})
+                    used_origin_indices.add(orig)
+                    break
+
+            # Bearish OB candidate: orig is bullish, no bullish candle in orig+1..k, close[k] < last_sl
+            if (
+                closes[orig] > opens[orig]
+                and last_sl is not None
+                and c_k < last_sl
+                and all(closes[m] <= opens[m] for m in range(orig + 1, k + 1))
+                and (lows[orig] - float(np.min(lows[imp_slice]))) >= disp_mult * atr_i
+            ):
+                z_low = float(lows[orig])
+                z_high = float(highs[orig])
+                if (z_high - z_low) > ob_mod.OB_MAX_BODY_WICK_ATR * atr_i:
+                    z_low = float(min(opens[orig], closes[orig]))
+                if z_high > z_low:
+                    active_zones.append({"kind": "BEARISH", "low": z_low, "high": z_high, "status": "FRESH", "last_touch_k": -999})
+                    used_origin_indices.add(orig)
+                    break
+
+        # Cap memory of ancient un-hit zones
+        if len(active_zones) > 40:
+            active_zones = active_zones[-40:]
+
+    # Unconditional baseline forward returns on the same bars
+    baseline_long: Dict[int, float] = {}
+    for h_bars in horizons:
+        rets = [((closes[j + h_bars] / closes[j]) - 1.0) * 100.0 for j in range(min_k, n - h_bars) if closes[j] > 0]
+        baseline_long[h_bars] = round(float(np.mean(rets)), 3) if rets else 0.0
+
+    def _summarize_bucket(events: List[Dict[str, Any]], *, direction_sign: float) -> Dict[str, Any]:
+        cnt = len(events)
+        if cnt == 0:
+            return {"touches": 0, "hold_rate_pct": 0.0, "horizons": {}}
+        held_ev = [e for e in events if e["held"]]
+        fresh_ev = [e for e in events if e["status_at_touch"] == "FRESH"]
+        conf_ev = [e for e in events if e["confluent"]]
+        solo_ev = [e for e in events if not e["confluent"]]
+
+        hor_stats: Dict[str, Any] = {}
+        for h_bars in horizons:
+            gross_all = [e["fwd_gross"][h_bars] for e in events]
+            net_all = [g - friction_pct for g in gross_all]
+            base_dir = baseline_long[h_bars] * direction_sign
+            summary = _summarize_net_returns(net_all, gross_all)
+            summary["baseline_gross_pct"] = round(base_dir, 3)
+            summary["alpha_vs_baseline_pct"] = round(summary["mean_gross_pct"] - base_dir, 3)
+            if held_ev:
+                g_held = [e["fwd_gross"][h_bars] for e in held_ev]
+                summary["held_only_mean_gross_pct"] = round(float(np.mean(g_held)), 3)
+                summary["held_only_mean_net_pct"] = round(float(np.mean([g - friction_pct for g in g_held])), 3)
+                summary["held_only_alpha_pct"] = round(float(np.mean(g_held)) - base_dir, 3)
+            hor_stats[f"h{h_bars}"] = summary
+
+        out_bucket: Dict[str, Any] = {
+            "touches": cnt,
+            "fresh_touches": len(fresh_ev),
+            "hold_rate_pct": round((len(held_ev) / cnt) * 100.0, 1),
+            "horizons": hor_stats,
+            "confluence_split": {
+                "with_confluence": {
+                    "touches": len(conf_ev),
+                    "hold_rate_pct": round((sum(1 for e in conf_ev if e["held"]) / len(conf_ev)) * 100.0, 1) if conf_ev else 0.0,
+                    "primary_mean_gross_pct": round(float(np.mean([e["fwd_gross"][primary_horizon] for e in conf_ev])), 3) if conf_ev else None,
+                    "primary_alpha_pct": round(float(np.mean([e["fwd_gross"][primary_horizon] for e in conf_ev])) - baseline_long[primary_horizon] * direction_sign, 3) if conf_ev else None,
+                },
+                "standalone": {
+                    "touches": len(solo_ev),
+                    "hold_rate_pct": round((sum(1 for e in solo_ev if e["held"]) / len(solo_ev)) * 100.0, 1) if solo_ev else 0.0,
+                    "primary_mean_gross_pct": round(float(np.mean([e["fwd_gross"][primary_horizon] for e in solo_ev])), 3) if solo_ev else None,
+                    "primary_alpha_pct": round(float(np.mean([e["fwd_gross"][primary_horizon] for e in solo_ev])) - baseline_long[primary_horizon] * direction_sign, 3) if solo_ev else None,
+                },
+            },
+            "bootstrap_primary_net": _bootstrap_mean_ci(
+                [e["fwd_gross"][primary_horizon] - friction_pct for e in events],
+                n_paths=bootstrap_paths,
+            ),
+        }
+        if tf == "15m":
+            eod_vals = [e["eod_gross"] for e in events if e["eod_gross"] is not None]
+            if eod_vals:
+                out_bucket["eod_reaction"] = {
+                    "touches": len(eod_vals),
+                    "mean_gross_pct": round(float(np.mean(eod_vals)), 3),
+                    "mean_net_pct": round(float(np.mean([v - friction_pct for v in eod_vals])), 3),
+                    "win_rate_pct": round((sum(1 for v in eod_vals if v > 0) / len(eod_vals)) * 100.0, 1),
+                }
+        return out_bucket
+
+    bull_summary = _summarize_bucket(bull_events, direction_sign=1.0)
+    bear_summary = _summarize_bucket(bear_events, direction_sign=-1.0)
+    breaker_summary = {
+        "touches": len(breaker_events),
+        "hold_rate_pct": round((sum(1 for e in breaker_events if e["held"]) / len(breaker_events)) * 100.0, 1) if breaker_events else 0.0,
+        "primary_mean_gross_pct": round(float(np.mean([e["fwd_gross"][primary_horizon] for e in breaker_events])), 3) if breaker_events else None,
+    }
+
+    return {
+        "status": "ok",
+        "tf": tf,
+        "bars": n,
+        "start_date": str(work.index[0].date()),
+        "end_date": str(work.index[-1].date()),
+        "primary_horizon": f"h{primary_horizon}",
+        "baseline_unconditional_long_pct": {f"h{h}": v for h, v in baseline_long.items()},
+        "bullish_support_ob": bull_summary,
+        "bearish_resistance_ob": bear_summary,
+        "breaker_zones": breaker_summary,
+    }
+
+
+def evaluate_order_block_reactions(
+    ticker: str,
+    *,
+    daily_bars: Any = None,
+    bars_15m: Any = None,
+    lookback_days: int = 365,
+    friction_pct: float = DEFAULT_US_FRICTION_HURDLE_PCT,
+    bootstrap_paths: int = 1000,
+) -> Dict[str, Any]:
+    """Zero-lookahead empirical study of Daily (`1d`) and Intraday (`15m`) Order Block reactions."""
+    sym = validate_ticker(ticker)
+    lb = max(60, min(730, int(lookback_days or 365)))
+    df_d = _normalize_ohlcv_df(daily_bars) if daily_bars is not None else _fetch_yfinance_bars(
+        sym, period="2y" if lb > 365 else "1y", interval="1d"
+    )
+    if df_d.empty and daily_bars is None:
+        df_d = _fetch_yfinance_bars(sym, period="6mo", interval="1d")
+
+    df_15m = _normalize_ohlcv_df(bars_15m) if bars_15m is not None else _fetch_yfinance_bars(
+        sym, period="60d", interval="15m"
+    )
+
+    daily_res = _walk_forward_ob_timeframe(
+        df_d,
+        tf="1d",
+        friction_pct=friction_pct,
+        horizons=(1, 3, 5),
+        primary_horizon=5,
+        bootstrap_paths=bootstrap_paths,
+        touch_cooldown_bars=3,
+    ) if not df_d.empty else {"status": "insufficient_data", "tf": "1d", "bars": 0}
+
+    intraday_res = _walk_forward_ob_timeframe(
+        df_15m,
+        tf="15m",
+        friction_pct=friction_pct,
+        horizons=(1, 4),
+        primary_horizon=4,
+        bootstrap_paths=bootstrap_paths,
+        touch_cooldown_bars=4,
+    ) if not df_15m.empty else {"status": "insufficient_data", "tf": "15m", "bars": 0}
+
+    if daily_res.get("status") != "ok" and intraday_res.get("status") != "ok":
+        return {"status": "error", "study_type": "order_block_reactions", "ticker": sym, "error": "Insufficient OHLCV bars for Order Block study."}
+
+    # Verdict based on primary daily & intraday buckets
+    candidates: List[Tuple[int, float, float, float]] = []
+    for tf_res, h_key in ((daily_res, "h5"), (intraday_res, "h4")):
+        if tf_res.get("status") != "ok":
+            continue
+        for side_key in ("bullish_support_ob", "bearish_resistance_ob"):
+            side = tf_res.get(side_key) or {}
+            touches = int(side.get("touches") or 0)
+            h_stat = (side.get("horizons") or {}).get(h_key) or {}
+            boot = side.get("bootstrap_primary_net") or {}
+            if touches >= 5 and h_stat:
+                candidates.append((
+                    touches,
+                    float(h_stat.get("mean_net_pct") or 0.0),
+                    float(h_stat.get("alpha_vs_baseline_pct") or 0.0),
+                    float(boot.get("prob_positive_mean_pct") or 0.0),
+                ))
+
+    if not candidates:
+        verdict = "INSUFFICIENT_SAMPLE"
+    elif any(net > 0.0 and alpha > 0.0 and prob >= 75.0 for _, net, alpha, prob in candidates):
+        verdict = "SOUND_EDGE"
+    elif any(alpha > 0.0 and (net + friction_pct) > 0.0 for _, net, alpha, _ in candidates):
+        verdict = "MARGINAL_AFTER_FRICTION"
+    else:
+        verdict = "UNSOUND_NEGATIVE_EXPECTANCY"
+
+    return {
+        "status": "ok",
+        "study_type": "order_block_reactions",
+        "ticker": sym,
+        "assumptions": {
+            "round_trip_friction_pct": friction_pct,
+            "zero_lookahead": True,
+            "entry_basis": "close_of_touch_bar",
+            "touch_cooldown_bars": {"1d": 3, "15m": 4},
+        },
+        "verdict": verdict,
+        "daily_1d": daily_res,
+        "intraday_15m": intraday_res,
+    }
+
+
 def _persist_latest_investigation(payload: Dict[str, Any], cache_path: Optional[str]) -> None:
     if not cache_path:
         return
@@ -721,6 +1166,15 @@ def run_investigation(
         result = evaluate_gap_behavior(sym, bars_5m=bars_5m, lookback_days=min(60, lb), friction_pct=friction)
     elif study == "vwap_reversion":
         result = evaluate_vwap_reversion(sym, bars_5m=bars_5m, lookback_days=min(60, lb), friction_pct=friction)
+    elif study == "order_block_reactions":
+        result = evaluate_order_block_reactions(
+            sym,
+            daily_bars=daily_bars,
+            bars_15m=bars_5m,
+            lookback_days=lb,
+            friction_pct=friction,
+            bootstrap_paths=boots,
+        )
     else:
         result = evaluate_regime_forward_returns(
             sym, daily_bars=daily_bars, vix_daily=vix_daily, lookback_days=lb, friction_pct=friction

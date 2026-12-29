@@ -130,6 +130,59 @@ class TestQuantInvestigations(unittest.TestCase):
         self.assertEqual(reg_res["status"], "ok")
         self.assertGreater(reg_res["horizons_by_regime"]["all"]["5d"]["trades"], 10)
 
+    def test_order_block_reactions_zero_lookahead_study(self):
+        # Construct repeating bullish OB formations followed by clean retests & bounces
+        rows = []
+        base = 10.0
+        for cycle in range(3):
+            # Build swing high, pullback to bearish origin candle, strong high-vol BOS, then retest & bounce
+            cycle_rows = [
+                (base, base + 0.2, base - 0.1, base + 0.1, 100_000),
+                (base + 0.1, base + 0.3, base, base + 0.2, 100_000),
+                (base + 0.2, base + 0.35, base + 0.1, base + 0.3, 100_000),
+                (base + 0.3, base + 0.45, base + 0.2, base + 0.4, 100_000),
+                (base + 0.4, base + 0.6, base + 0.3, base + 0.5, 100_000),   # swing high
+                (base + 0.45, base + 0.5, base + 0.25, base + 0.3, 100_000),
+                (base + 0.3, base + 0.4, base + 0.15, base + 0.2, 100_000),
+                (base + 0.2, base + 0.3, base + 0.05, base + 0.15, 100_000),
+                (base + 0.15, base + 0.25, base, base + 0.1, 100_000),
+                (base + 0.1, base + 0.25, base + 0.05, base + 0.2, 100_000),
+                (base + 0.2, base + 0.25, base - 0.15, base - 0.1, 120_000),  # bearish OB origin
+                (base - 0.05, base + 0.95, base - 0.1, base + 0.85, 450_000),  # BOS displacement
+                (base + 0.85, base + 1.1, base + 0.7, base + 0.95, 130_000),
+                (base + 0.9, base + 0.95, base + 0.1, base + 0.45, 110_000),  # retest OB & hold!
+                (base + 0.45, base + 0.8, base + 0.4, base + 0.75, 120_000),  # +1d bounce
+                (base + 0.75, base + 1.0, base + 0.7, base + 0.95, 120_000),  # +2d
+                (base + 0.95, base + 1.2, base + 0.9, base + 1.15, 120_000),  # +3d
+                (base + 1.15, base + 1.35, base + 1.1, base + 1.30, 120_000),  # +4d
+                (base + 1.30, base + 1.50, base + 1.25, base + 1.45, 120_000),  # +5d
+            ]
+            rows.extend(cycle_rows)
+            base += 1.45
+
+        idx = pd.bdate_range("2026-06-01", periods=len(rows), tz=NY_TZ)
+        df_daily = pd.DataFrame(rows, columns=["Open", "High", "Low", "Close", "Volume"], index=idx)
+
+        res = qi.run_investigation(
+            "order_block_reactions",
+            "UMAC",
+            daily_bars=df_daily,
+            bars_5m=pd.DataFrame(),
+            friction_pct=0.85,
+            bootstrap_paths=300,
+            cache_path=None,
+        )
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["study_type"], "order_block_reactions")
+        self.assertTrue(res["assumptions"]["zero_lookahead"])
+        self.assertEqual(res["daily_1d"]["status"], "ok")
+        bull = res["daily_1d"]["bullish_support_ob"]
+        self.assertGreaterEqual(bull["touches"], 2)
+        self.assertGreaterEqual(bull["hold_rate_pct"], 90.0)
+        self.assertGreater(bull["horizons"]["h5"]["mean_gross_pct"], 0.0)
+        self.assertIn("alpha_vs_baseline_pct", bull["horizons"]["h5"])
+        self.assertIn("confluence_split", bull)
+
     def test_validation_rejects_bad_inputs(self):
         with self.assertRaises(ValueError):
             qi.run_investigation("arbitrary_exec", "UMAC", cache_path=None)

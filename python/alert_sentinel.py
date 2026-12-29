@@ -130,6 +130,26 @@ def build_public_technicals_payload(
             continue
 
         fib = item.get("fib_forecast") if isinstance(item.get("fib_forecast"), dict) else {}
+        ob = item.get("order_blocks") if isinstance(item.get("order_blocks"), dict) else {}
+        sup_ob = ob.get("nearest_support_ob") if isinstance(ob.get("nearest_support_ob"), dict) else None
+        daily_demand_ob: Optional[Dict[str, Any]] = None
+        if (
+            sup_ob is not None
+            and str(sup_ob.get("tf") or "").lower() == "1d"
+            and str(sup_ob.get("kind") or "").upper() == "BULLISH"
+            and str(sup_ob.get("status") or "").upper() == "FRESH"
+            and isinstance(sup_ob.get("confluence"), list)
+            and len(sup_ob["confluence"]) > 0
+        ):
+            ob_lo = _safe_float(sup_ob.get("low"))
+            ob_hi = _safe_float(sup_ob.get("high"))
+            if ob_lo is not None and ob_hi is not None and ob_lo > 0 and ob_hi >= ob_lo:
+                daily_demand_ob = {
+                    "low": round(ob_lo, 4),
+                    "high": round(ob_hi, 4),
+                    "confluence": [str(c) for c in sup_ob["confluence"][:4] if str(c).strip()],
+                    "vol_ratio": _safe_float(sup_ob.get("vol_ratio")),
+                }
         compact = {
             "ticker": sym,
             "price": round(price, 4),
@@ -150,6 +170,8 @@ def build_public_technicals_payload(
                 "status": fib.get("daily_peak_status"),
             },
         }
+        if daily_demand_ob is not None:
+            compact["daily_demand_ob"] = daily_demand_ob
         if sym.startswith("^") or sym in ("VIXY", "IEF", "UUP", "SPY", "QQQ"):
             macro_tickers.append(compact)
         else:
@@ -293,12 +315,14 @@ def build_deterministic_triggers(
     public_payload: Dict[str, Any],
     peak_predictor_enabled: bool = True,
     held_tickers: Optional[Iterable[str]] = None,
+    daily_demand_ob_enabled: bool = False,
 ) -> List[Dict[str, Any]]:
     """Builds zero-LLM deterministic key-level triggers.
 
     Held positions receive exit/risk levels (Peak Sell, VWAP Breakdown/Reclaim, Fib/HOD break,
     Gamma Flip boundary). Unheld watchlist symbols receive strictly ENTRY-POINT triggers only
-    (VWAP Reclaim, VWAP Pullback in UP trend, or Fib/HOD breakout) when non-overbought.
+    (VWAP Reclaim, VWAP Pullback in UP trend, Fib/HOD breakout, and opt-in confluent 1d Fresh
+    Bullish Demand OB pullbacks) when non-overbought.
     """
     if not isinstance(public_payload, dict):
         return []
@@ -385,6 +409,33 @@ def build_deterministic_triggers(
                         "severity": "info",
                         "label": "Entry: VWAP Pullback",
                         "one_shot": True,
+                    }, per_cap=2)
+
+            if daily_demand_ob_enabled and isinstance(item.get("daily_demand_ob"), dict):
+                dob = item["daily_demand_ob"]
+                ob_hi = _safe_float(dob.get("high"))
+                ob_lo = _safe_float(dob.get("low"))
+                conf = [str(c) for c in (dob.get("confluence") or []) if str(c).strip()]
+                # Arm advisory entry alert only while spot is still above the confluent fresh 1d Demand OB
+                # (between +0.15% and +8.0% above the zone ceiling) so it never fires immediately inside/below.
+                if (
+                    ob_hi is not None
+                    and ob_lo is not None
+                    and ob_hi >= ob_lo > 0
+                    and conf
+                    and price >= ob_hi * (1.0 + VWAP_ARM_MIN_SEPARATION)
+                    and ((price - ob_hi) / price) <= 0.08
+                ):
+                    conf_tag = "+".join(conf[:2])
+                    _add_rule({
+                        "ticker": sym,
+                        "metric": "price",
+                        "op": "crosses_below",
+                        "target": round(ob_hi, 2),
+                        "severity": "info",
+                        "label": f"Entry: Daily Demand OB ({conf_tag})",
+                        "one_shot": True,
+                        "cooldown_sec": SENTINEL_KEY_LEVEL_COOLDOWN_SEC,
                     }, per_cap=2)
 
             if fib_next is not None and price * 1.003 <= fib_next <= price * 1.06:
@@ -566,6 +617,7 @@ class AlertSentinel:
             "interval_sec": 600,
             "market_hours_only": True,
             "peak_predictor_enabled": False,
+            "daily_demand_ob_enabled": False,
             "model_chain": env_models or list(DEFAULT_GEMINI_FREE_MODEL_CHAIN),
             "antigravity_model": DEFAULT_ANTIGRAVITY_FALLBACK_MODEL,
         }
@@ -637,6 +689,8 @@ class AlertSentinel:
                 self._config["market_hours_only"] = bool(updates["market_hours_only"])
             if "peak_predictor_enabled" in updates:
                 self._config["peak_predictor_enabled"] = bool(updates["peak_predictor_enabled"])
+            if "daily_demand_ob_enabled" in updates:
+                self._config["daily_demand_ob_enabled"] = bool(updates["daily_demand_ob_enabled"])
             if "model_chain" in updates and isinstance(updates["model_chain"], list):
                 cleaned = [str(m).strip() for m in updates["model_chain"] if str(m).strip()]
                 if cleaned:
@@ -670,6 +724,7 @@ class AlertSentinel:
             fib = item.get("fib") or {}
             if deterministic_mode:
                 peak_lim = round(_safe_float((item.get("peak_zone") or {}).get("front_run_sell_limit_usd")) or 0.0, 2)
+                ob_hi = round(_safe_float((item.get("daily_demand_ob") or {}).get("high")) or 0.0, 2)
                 is_held = bool(sym in held_tickers) if held_tickers is not None else True
                 rsi_overbought = (_safe_float(item.get("rsi")) or 50.0) >= thresholds.MANDATE_38_RSI
                 fp: Tuple[Any, ...] = (
@@ -683,6 +738,7 @@ class AlertSentinel:
                     round(_safe_float(fib.get("hod")) or 0.0, 2),
                     round(_safe_float(item.get("gamma_flip")) or 0.0, 2),
                     peak_lim,
+                    ob_hi,
                     is_held,
                     rsi_overbought,
                 )
@@ -879,6 +935,7 @@ class AlertSentinel:
                 public_payload,
                 peak_predictor_enabled=bool(cfg.get("peak_predictor_enabled")),
                 held_tickers=held_tickers,
+                daily_demand_ob_enabled=bool(cfg.get("daily_demand_ob_enabled")),
             )
             scoped_triggers = self._guard_peak_sells(
                 [t for t in parsed_triggers if str(t.get("ticker") or "").strip().upper() in valid_symbols],

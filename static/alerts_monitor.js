@@ -244,6 +244,7 @@ function renderSentinelStatus(sentinel) {
     const providerSel = document.getElementById('sentinel-provider-select');
     const intervalSel = document.getElementById('sentinel-interval-select');
     const peakToggle = document.getElementById('sentinel-peak-toggle');
+    const demandObToggle = document.getElementById('sentinel-demand-ob-toggle');
     const statusText = document.getElementById('sentinel-status-text');
 
     const enabled = Boolean(sentinel.enabled);
@@ -255,6 +256,7 @@ function renderSentinelStatus(sentinel) {
     if (providerSel && sentinel.provider) providerSel.value = sentinel.provider;
     if (intervalSel && sentinel.interval_sec) intervalSel.value = String(sentinel.interval_sec);
     if (peakToggle) peakToggle.checked = Boolean(sentinel.peak_predictor_enabled);
+    if (demandObToggle) demandObToggle.checked = Boolean(sentinel.daily_demand_ob_enabled);
     if (statusText) {
         const last = sentinel.last_run || {};
         if (sentinel.provider === 'deterministic') {
@@ -426,11 +428,13 @@ async function saveSentinelConfig(overrides = {}) {
     const providerSel = document.getElementById('sentinel-provider-select');
     const intervalSel = document.getElementById('sentinel-interval-select');
     const peakToggle = document.getElementById('sentinel-peak-toggle');
+    const demandObToggle = document.getElementById('sentinel-demand-ob-toggle');
     const statusEl = document.getElementById('alerts-panel-status');
     const payload = {
         provider: providerSel ? providerSel.value : 'deterministic',
         interval_sec: intervalSel ? Number(intervalSel.value) : 600,
         peak_predictor_enabled: peakToggle ? Boolean(peakToggle.checked) : false,
+        daily_demand_ob_enabled: demandObToggle ? Boolean(demandObToggle.checked) : false,
         ...overrides,
     };
     try {
@@ -493,6 +497,8 @@ async function runSentinelNow() {
     if (_sentinelIntervalSel) _sentinelIntervalSel.addEventListener('change', () => saveSentinelConfig());
     const _sentinelPeakToggle = document.getElementById('sentinel-peak-toggle');
     if (_sentinelPeakToggle) _sentinelPeakToggle.addEventListener('change', () => saveSentinelConfig());
+    const _sentinelDemandObToggle = document.getElementById('sentinel-demand-ob-toggle');
+    if (_sentinelDemandObToggle) _sentinelDemandObToggle.addEventListener('change', () => saveSentinelConfig());
     const _sentinelRunNowBtn = document.getElementById('sentinel-run-now-btn');
     if (_sentinelRunNowBtn) _sentinelRunNowBtn.addEventListener('click', runSentinelNow);
 })();

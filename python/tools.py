@@ -971,8 +971,8 @@ def run_quant_investigation(
 ) -> str:
     """
     Runs a strictly read-only, zero-lookahead historical backtest or statistical study
-    (`overnight_to_morning_peak`, `gap_behavior`, `vwap_reversion`, `regime_forward_returns`)
-    locally (<2s) or on Google Colab (zero-secret offload with fallback to local).
+    (`overnight_to_morning_peak`, `gap_behavior`, `vwap_reversion`, `regime_forward_returns`,
+    `order_block_reactions`) locally (<2s) or on Google Colab (zero-secret offload with fallback to local).
     """
     try:
         try:
@@ -1001,7 +1001,7 @@ GLOBAL_TOOL_REGISTRY.register(
     func=run_quant_investigation,
     description=(
         "Runs read-only quantitative backtests/studies (`overnight_to_morning_peak`, `gap_behavior`, "
-        "`vwap_reversion`, `regime_forward_returns`) locally (<2s) or on Google Colab with friction hurdles."
+        "`vwap_reversion`, `regime_forward_returns`, `order_block_reactions`) locally (<2s) or on Google Colab with friction hurdles."
     ),
     classification="READ",
     required_permission="read_market",
