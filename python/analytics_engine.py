@@ -621,11 +621,20 @@ def _short_setup_trim(row: Dict[str, Any], permissibility: Dict[str, bool]) -> O
     }
 
 
-# ENH_258 double-top confirmation parameters (Peak 1 -> pullback valley -> Peak 2 retest)
-DOUBLE_TOP_MIN_SEPARATION_SEC = 15 * 60  # 15 minutes between Peak 1 and Peak 2
-DOUBLE_TOP_MIN_PULLBACK_PCT = 1.5        # >= 1.5% pullback below Peak 1 required
+# ENH_258 double-top confirmation parameters (Peak 1 -> pullback valley -> Peak 2 stall/rejection)
+DOUBLE_TOP_OPENING_NOISE_END_HHMM = thresholds.ENH_258_OPENING_NOISE_END_HHMM
+DOUBLE_TOP_EARLIEST_TRIGGER_HHMM = thresholds.ENH_258_EARLIEST_TRIGGER_HHMM
+DOUBLE_TOP_MIN_SEPARATION_SEC = thresholds.ENH_258_MIN_SEPARATION_MIN * 60
+DOUBLE_TOP_MIN_PULLBACK_PCT = thresholds.ENH_258_MIN_PULLBACK_PCT
+DOUBLE_TOP_MAX_PULLBACK_PCT = thresholds.ENH_258_MAX_PULLBACK_PCT
+DOUBLE_TOP_PULLBACK_ATR_MULT = thresholds.ENH_258_PULLBACK_ATR_MULT
 DOUBLE_TOP_RETEST_FLOOR = 1.0 - thresholds.ENH_258_RETEST_WITHIN_PCT / 100.0  # Peak 2 within 0.5% below Peak 1
-DOUBLE_TOP_BREAKOUT_BUFFER = 1.005       # > 0.5% above Peak 1 resets to a fresh high
+DOUBLE_TOP_BREAKOUT_BUFFER = 1.0 + thresholds.ENH_258_RETEST_WITHIN_PCT / 100.0  # > 0.5% above Peak 1 resets to a fresh high
+DOUBLE_TOP_REJECTION_DROP_PCT = thresholds.ENH_258_REJECTION_DROP_PCT
+DOUBLE_TOP_MAX_REJECTION_OFFSET_PCT = 1.25  # Still within 1.25% below Peak 1 (resistance zone, not valley)
+DOUBLE_TOP_RVOL_SAMPLE_SEC = thresholds.ENH_258_RVOL_SAMPLE_MIN * 60
+DOUBLE_TOP_RVOL_MIN_DROP_PCT = thresholds.ENH_258_RVOL_MIN_DROP_PCT
+DOUBLE_TOP_RVOL_CONTRACTING_MAX = thresholds.ENH_258_RVOL_CONTRACTING_MAX
 
 
 class AnalyticsEngine:
@@ -672,12 +681,15 @@ class AnalyticsEngine:
                         "rsi_gt_75_since_ts": None,
                         "rsi_overbought_minutes": 0.0,
                         "rvol_window": [],
+                        "rvol_last_sample_ts": None,
+                        "rvol_last_sample_vol": None,
                         "rvol_decelerating_3x": False,
                         "rvol_contracting_2x": False,
                         "dt_peak_price": None,
                         "dt_peak_ts": None,
                         "dt_valley_price": None,
                         "dt_pullback_confirmed": False,
+                        "dt_retest_high": None,
                         "double_top_retest": False,
                     },
                 )
@@ -705,58 +717,123 @@ class AnalyticsEngine:
                 ):
                     st["gamma_flicker_overbought"] = True
 
-                # ENH_253: Track 3 consecutive decelerating rVol reads during OPEN
+                # ENH_253 & ENH_258: Track 3 consecutive >=5-minute rVol samples during OPEN
                 rvol = _safe_float(row.get("rvol"))
+                vol_raw = _safe_float(row.get("volume"))
+                vol_int = int(vol_raw) if (vol_raw is not None and vol_raw > 0) else None
                 if status_upper == "OPEN" and rvol is not None and rvol > 0:
                     win = st["rvol_window"]
-                    if not win or abs(win[-1] - rvol) >= 1e-4:
+                    last_ts = st.get("rvol_last_sample_ts")
+                    last_vol = st.get("rvol_last_sample_vol")
+                    # Skip sampling inside the 5-minute bucket or when cumulative volume is frozen
+                    # (frozen volume + advancing minutes_elapsed causes mechanical linear rVol decay).
+                    vol_unchanged = (vol_int is not None and last_vol is not None and vol_int <= last_vol)
+                    if last_ts is None or (now_ts - float(last_ts) >= DOUBLE_TOP_RVOL_SAMPLE_SEC and not vol_unchanged):
                         win.append(rvol)
                         if len(win) > 3:
                             del win[:-3]
+                        st["rvol_last_sample_ts"] = now_ts
+                        st["rvol_last_sample_vol"] = vol_int
+
                     # ENH_253: rVol decelerating from > 3.0 to < 1.50 across 3 consecutive turns
-                    if len(win) == 3 and win[0] > win[1] > win[2] and win[0] > thresholds.ENH_253_RVOL_START and win[2] < thresholds.ENH_253_RVOL_END:
+                    if (
+                        len(win) == 3
+                        and win[0] > win[1] > win[2]
+                        and win[0] > thresholds.ENH_253_RVOL_START
+                        and win[2] < thresholds.ENH_253_RVOL_END
+                        and rvol <= win[-1] * 1.01
+                    ):
                         st["rvol_decelerating_3x"] = True
                     else:
                         st["rvol_decelerating_3x"] = False
-                    # ENH_258: rVol contracts across two consecutive turns (no starting level)
-                    st["rvol_contracting_2x"] = len(win) == 3 and win[0] > win[1] > win[2]
 
-                # ENH_258: Genuine double-top state machine (Peak 1 -> >=1.5% pullback -> Peak 2 after >=15m)
+                    # ENH_258: rVol contracts >=5% across two consecutive >=5m intervals,
+                    # is not rebounding, and stays below surging breakout volume (< 2.0x).
+                    step_factor = 1.0 - DOUBLE_TOP_RVOL_MIN_DROP_PCT / 100.0
+                    st["rvol_contracting_2x"] = (
+                        len(win) == 3
+                        and win[1] <= win[0] * step_factor
+                        and win[2] <= win[1] * step_factor
+                        and rvol <= win[-1] * 1.01
+                        and rvol < DOUBLE_TOP_RVOL_CONTRACTING_MAX
+                    )
+
+                # ENH_258: Genuine double-top state machine
+                # (post-09:35 Peak 1 -> ATR-scaled pullback valley -> >=20m separation & >=10:00 ET ->
+                #  Peak 2 retest within 0.5% -> actual stall/rejection rollover at or below Peak 1)
                 price = _safe_float(row.get("price"))
                 fib = row.get("fib_forecast") if isinstance(row.get("fib_forecast"), dict) else {}
                 hod = _safe_float(fib.get("pB")) or 0.0
                 if status_upper == "OPEN" and price is not None and price > 0:
-                    peak = st.get("dt_peak_price")
-                    if peak is None or peak <= 0:
-                        init_peak = max(price, hod) if hod > 0 else price
-                        st["dt_peak_price"] = init_peak
-                        st["dt_peak_ts"] = now_ts
-                        st["dt_valley_price"] = price
-                        st["dt_pullback_confirmed"] = price <= init_peak * (1.0 - DOUBLE_TOP_MIN_PULLBACK_PCT / 100.0)
+                    hhmm = now_ny.hour * 100 + now_ny.minute
+                    atr_pct = _safe_float(row.get("atr_percent")) or 0.0
+                    min_pullback_pct = min(
+                        DOUBLE_TOP_MAX_PULLBACK_PCT,
+                        max(DOUBLE_TOP_MIN_PULLBACK_PCT, atr_pct * DOUBLE_TOP_PULLBACK_ATR_MULT),
+                    )
+                    effective_high = max(price, hod) if hod > 0 else price
+
+                    if hhmm < DOUBLE_TOP_OPENING_NOISE_END_HHMM:
                         st["double_top_retest"] = False
                     else:
-                        pullback_confirmed = bool(st.get("dt_pullback_confirmed", False))
-                        # Breakout above Peak 1 (>+0.5%) or new high before any pullback resets Peak 1
-                        if price > peak * DOUBLE_TOP_BREAKOUT_BUFFER or (not pullback_confirmed and price > peak):
-                            st["dt_peak_price"] = max(price, hod) if hod > 0 else price
+                        peak = st.get("dt_peak_price")
+                        if peak is None or peak <= 0:
+                            init_peak = effective_high
+                            st["dt_peak_price"] = init_peak
                             st["dt_peak_ts"] = now_ts
                             st["dt_valley_price"] = price
-                            st["dt_pullback_confirmed"] = False
+                            st["dt_pullback_confirmed"] = price <= init_peak * (1.0 - min_pullback_pct / 100.0)
+                            st["dt_retest_high"] = None
                             st["double_top_retest"] = False
                         else:
-                            valley = st.get("dt_valley_price")
-                            if valley is None or price < valley:
+                            pullback_confirmed = bool(st.get("dt_pullback_confirmed", False))
+                            # Breakout above Peak 1 (>+0.5%) via spot OR intraday HOD, or new high before any pullback, resets Peak 1
+                            if effective_high > peak * DOUBLE_TOP_BREAKOUT_BUFFER or (
+                                not pullback_confirmed and effective_high > peak
+                            ):
+                                st["dt_peak_price"] = effective_high
+                                st["dt_peak_ts"] = now_ts
                                 st["dt_valley_price"] = price
-                                valley = price
-                            if valley <= peak * (1.0 - DOUBLE_TOP_MIN_PULLBACK_PCT / 100.0):
-                                st["dt_pullback_confirmed"] = True
-                                pullback_confirmed = True
-                            elapsed = now_ts - float(st.get("dt_peak_ts") or now_ts)
-                            st["double_top_retest"] = (
-                                pullback_confirmed
-                                and elapsed >= DOUBLE_TOP_MIN_SEPARATION_SEC
-                                and (peak * DOUBLE_TOP_RETEST_FLOOR <= price <= peak * DOUBLE_TOP_BREAKOUT_BUFFER)
-                            )
+                                st["dt_pullback_confirmed"] = price <= effective_high * (1.0 - min_pullback_pct / 100.0)
+                                st["dt_retest_high"] = None
+                                st["double_top_retest"] = False
+                            else:
+                                valley = st.get("dt_valley_price")
+                                if valley is None or price < valley:
+                                    st["dt_valley_price"] = price
+                                    valley = price
+                                if valley <= peak * (1.0 - min_pullback_pct / 100.0):
+                                    st["dt_pullback_confirmed"] = True
+                                    pullback_confirmed = True
+
+                                elapsed = now_ts - float(st.get("dt_peak_ts") or now_ts)
+                                retest_high = st.get("dt_retest_high")
+                                window_ready = (
+                                    pullback_confirmed
+                                    and elapsed >= DOUBLE_TOP_MIN_SEPARATION_SEC
+                                    and hhmm >= DOUBLE_TOP_EARLIEST_TRIGGER_HHMM
+                                )
+
+                                # Record Peak 2 arrival into the resistance band (spot price, never stale HOD)
+                                if window_ready and price >= peak * DOUBLE_TOP_RETEST_FLOOR:
+                                    if retest_high is None or price > float(retest_high):
+                                        st["dt_retest_high"] = price
+                                        retest_high = price
+
+                                # Confirm rejection only after Peak 2 fails to hold above Peak 1 and rolls over
+                                rejection_floor = peak * (1.0 - DOUBLE_TOP_MAX_REJECTION_OFFSET_PCT / 100.0)
+                                if (
+                                    window_ready
+                                    and retest_high is not None
+                                    and price <= peak
+                                    and price <= float(retest_high) * (1.0 - DOUBLE_TOP_REJECTION_DROP_PCT / 100.0)
+                                    and price >= rejection_floor
+                                ):
+                                    st["double_top_retest"] = True
+                                else:
+                                    st["double_top_retest"] = False
+                                    if retest_high is not None and price < rejection_floor:
+                                        st["dt_retest_high"] = None
                 else:
                     st["double_top_retest"] = False
 
@@ -772,6 +849,7 @@ class AnalyticsEngine:
                 "double_top_retest": bool(st.get("double_top_retest", False)),
                 "dt_peak_price": st.get("dt_peak_price"),
                 "dt_valley_price": st.get("dt_valley_price"),
+                "dt_retest_high": st.get("dt_retest_high"),
             }
 
     @staticmethod
@@ -923,17 +1001,19 @@ class AnalyticsEngine:
             if tracker.get("double_top_retest") and (rvol < thresholds.ENH_258_RVOL or tracker.get("rvol_contracting_2x")):
                 dt_peak = _safe_float(tracker.get("dt_peak_price")) or hod
                 dt_valley = _safe_float(tracker.get("dt_valley_price"))
+                dt_retest = _safe_float(tracker.get("dt_retest_high"))
                 valley_note = (
                     f"; valley ${dt_valley:.2f}, {((dt_valley - dt_peak) / dt_peak) * 100.0:.1f}%"
                     if dt_peak and dt_valley is not None and dt_peak > 0
                     else ""
                 )
+                retest_note = f"; Peak 2 ${dt_retest:.2f}" if dt_retest and dt_retest > 0 else ""
                 mandates.append({
                     "rule_id": "ENH_258",
                     "action": "MANDATORY_10_15PCT_DOUBLE_TOP_TRIM",
                     "trim_pct": 15,
                     "severity": "warning",
-                    "detail": f"Double-top retest within {thresholds.ENH_258_RETEST_WITHIN_PCT:g}% of Peak 1 (${dt_peak:.2f}{valley_note}) with weak/decelerating rVol ({rvol:.2f}x).",
+                    "detail": f"Double-top rejection after retest within {thresholds.ENH_258_RETEST_WITHIN_PCT:g}% of Peak 1 (${dt_peak:.2f}{valley_note}{retest_note}) with weak/decelerating rVol ({rvol:.2f}x).",
                 })
 
         if tracker.get("rsi_overbought_minutes", 0.0) >= thresholds.MANDATE_38_HOURS * 60.0:

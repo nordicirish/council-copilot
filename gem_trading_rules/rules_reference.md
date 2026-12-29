@@ -1735,6 +1735,16 @@
   - **Rule:** ENH_258
   - **retest_within_pct:** 0.5
   - **rvol:** 1.0
+  - **opening_noise_end_hhmm:** 935
+  - **earliest_trigger_hhmm:** 1000
+  - **min_separation_min:** 20
+  - **min_pullback_pct:** 1.5
+  - **max_pullback_pct:** 5.0
+  - **pullback_atr_mult:** 0.50
+  - **rejection_drop_pct:** 0.20
+  - **rvol_sample_min:** 5
+  - **rvol_min_drop_pct:** 5.0
+  - **rvol_contracting_max:** 2.0
 - **Check Enh 263:**
   - **Rule:** ENH_263
   - **trim_pct:** 25

@@ -52,6 +52,16 @@ ENH_253_RVOL_START = 3.0
 ENH_253_RVOL_END = 1.5
 ENH_258_RETEST_WITHIN_PCT = 0.5
 ENH_258_RVOL = 1.0
+ENH_258_OPENING_NOISE_END_HHMM = 935
+ENH_258_EARLIEST_TRIGGER_HHMM = 1000
+ENH_258_MIN_SEPARATION_MIN = 20
+ENH_258_MIN_PULLBACK_PCT = 1.5
+ENH_258_MAX_PULLBACK_PCT = 5.0
+ENH_258_PULLBACK_ATR_MULT = 0.50
+ENH_258_REJECTION_DROP_PCT = 0.20
+ENH_258_RVOL_SAMPLE_MIN = 5
+ENH_258_RVOL_MIN_DROP_PCT = 5.0
+ENH_258_RVOL_CONTRACTING_MAX = 2.0
 ENH_263_TRIM_PCT = 25
 
 # Constant name -> (System Thresholds entry, value key within it)
@@ -91,5 +101,15 @@ RULES_SOURCE: Dict[str, Tuple[str, str]] = {
     "ENH_253_RVOL_END": ("Check Enh 253", "rvol_end"),
     "ENH_258_RETEST_WITHIN_PCT": ("Check Enh 258", "retest_within_pct"),
     "ENH_258_RVOL": ("Check Enh 258", "rvol"),
+    "ENH_258_OPENING_NOISE_END_HHMM": ("Check Enh 258", "opening_noise_end_hhmm"),
+    "ENH_258_EARLIEST_TRIGGER_HHMM": ("Check Enh 258", "earliest_trigger_hhmm"),
+    "ENH_258_MIN_SEPARATION_MIN": ("Check Enh 258", "min_separation_min"),
+    "ENH_258_MIN_PULLBACK_PCT": ("Check Enh 258", "min_pullback_pct"),
+    "ENH_258_MAX_PULLBACK_PCT": ("Check Enh 258", "max_pullback_pct"),
+    "ENH_258_PULLBACK_ATR_MULT": ("Check Enh 258", "pullback_atr_mult"),
+    "ENH_258_REJECTION_DROP_PCT": ("Check Enh 258", "rejection_drop_pct"),
+    "ENH_258_RVOL_SAMPLE_MIN": ("Check Enh 258", "rvol_sample_min"),
+    "ENH_258_RVOL_MIN_DROP_PCT": ("Check Enh 258", "rvol_min_drop_pct"),
+    "ENH_258_RVOL_CONTRACTING_MAX": ("Check Enh 258", "rvol_contracting_max"),
     "ENH_263_TRIM_PCT": ("Check Enh 263", "trim_pct"),
 }

@@ -79,7 +79,7 @@ class TestPeakPredictor(unittest.TestCase):
         pred_hot = predict_daily_peak(
             "UMAC",
             live_row=sell_row,
-            tracker={"rvol_contracting_2x": True},
+            tracker={"double_top_retest": True, "rvol_contracting_2x": True},
             bars_df=df,
             ny_dt=datetime(2026, 11, 25, 10, 5, tzinfo=NY_TZ),
             cache_path=None,
@@ -90,6 +90,18 @@ class TestPeakPredictor(unittest.TestCase):
         self.assertEqual(pred_hot["front_run_sell_limit_usd"], 10.50)
         self.assertGreater(pred_hot["front_run_sell_limit_usd"], sell_row["price"])
         self.assertFalse(pred_hot["peak_zone_exceeded"])
+
+        # Fresh HOD without a confirmed double-top rejection must NOT add HOD_RVOL_DECEL
+        pred_fresh_hod = predict_daily_peak(
+            "UMAC",
+            live_row=sell_row,
+            tracker={"double_top_retest": False, "rvol_contracting_2x": True},
+            bars_df=df,
+            ny_dt=datetime(2026, 11, 25, 10, 5, tzinfo=NY_TZ),
+            cache_path=None,
+        )
+        self.assertFalse(any("HOD_RVOL_DECEL" in s for s in pred_fresh_hod["signals"]))
+        self.assertEqual(pred_hot["exhaustion_score"] - pred_fresh_hod["exhaustion_score"], 15)
 
         # Afternoon pullback well below open & low RSI -> BUILDING
         cool_row = {"ticker": "UMAC", "open": 10.00, "price": 9.85, "vwap": 10.10, "rsi": 42.0, "rvol": 1.2}

@@ -509,11 +509,10 @@ def predict_daily_peak(
         score += 10
         signals.append(f"RSI_STRETCHED ({rsi:.1f})")
 
-    hod = _safe_float(fib.get("pB"))
-    if price and hod and hod > 0 and price >= hod * (1 - thresholds.ENH_258_RETEST_WITHIN_PCT / 100):  # ENH_258
+    if trk.get("double_top_retest"):  # ENH_258 confirmed double-top rejection (never fires on fresh HODs)
         if (rvol is not None and rvol > 0 and rvol < thresholds.ENH_258_RVOL) or trk.get("rvol_contracting_2x"):
             score += 15
-            signals.append("HOD_RVOL_DECEL (fade risk near HOD)")
+            signals.append("HOD_RVOL_DECEL (confirmed double-top rejection)")
 
     t1 = _safe_float(fib.get("t1_100"))
     t2 = _safe_float(fib.get("t2_1618"))

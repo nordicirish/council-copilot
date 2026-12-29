@@ -404,32 +404,94 @@ class TestDeterministicMandatesAndTrackers(unittest.TestCase):
     def test_enh_258_requires_genuine_double_top_pullback_and_separation(self):
         t0 = datetime(2026, 11, 24, 10, 0, tzinfo=NY_TZ)
 
-        def _eval_at(price, hod, rvol, dt):
+        def _eval_at(price, hod, rvol, dt, atr_percent=0.0, volume=None):
             tick = _tick("UMAC", price, rvol=rvol)
             tick["fib_forecast"] = {"pB": hod}
+            tick["atr_percent"] = atr_percent
+            if volume is not None:
+                tick["volume"] = volume
             self.engine.record_tick([tick], "OPEN", ny_dt=dt)
             out = self.engine.evaluate({"status": "OPEN", "tickers": [tick]}, ssot=self.ssot, fx_info=self.fx, ny_dt=dt)
             return {m["rule_id"] for m in out["positions"][0]["triggered_mandates"]}
 
         # 1. Steady climb / fresh HOD on low rVol must NOT fire ENH_258
         self.assertNotIn("ENH_258", _eval_at(10.00, 10.00, 0.82, t0))
-        self.assertNotIn("ENH_258", _eval_at(10.20, 10.20, 0.82, t0 + timedelta(minutes=20)))
+        self.assertNotIn("ENH_258", _eval_at(10.20, 10.20, 0.82, t0 + timedelta(minutes=25)))
 
-        # 2. Shallow dip (<1.5%) and return to HOD after >=15m must NOT fire
-        self.assertNotIn("ENH_258", _eval_at(10.10, 10.20, 0.82, t0 + timedelta(minutes=30)))  # -0.98%
-        self.assertNotIn("ENH_258", _eval_at(10.18, 10.20, 0.82, t0 + timedelta(minutes=40)))
+        # 2. Shallow dip (<1.5%) and return + rollover after >=20m must NOT fire
+        self.assertNotIn("ENH_258", _eval_at(10.10, 10.20, 0.82, t0 + timedelta(minutes=35)))  # -0.98%
+        self.assertNotIn("ENH_258", _eval_at(10.18, 10.20, 0.82, t0 + timedelta(minutes=50)))
+        self.assertNotIn("ENH_258", _eval_at(10.14, 10.20, 0.82, t0 + timedelta(minutes=51)))
 
-        # 3. Genuine >=1.5% pullback, but retest <15m after Peak 1 must NOT fire
+        # 3. Genuine >=1.5% pullback, but retest <20m after Peak 1 must NOT fire
         self.engine = AnalyticsEngine()
         self.assertNotIn("ENH_258", _eval_at(10.00, 10.00, 0.82, t0))
         self.assertNotIn("ENH_258", _eval_at(9.80, 10.00, 0.82, t0 + timedelta(minutes=5)))   # -2.0% valley
-        self.assertNotIn("ENH_258", _eval_at(9.97, 10.00, 0.82, t0 + timedelta(minutes=10)))  # only 10m
+        self.assertNotIn("ENH_258", _eval_at(9.97, 10.00, 0.82, t0 + timedelta(minutes=15)))  # only 15m
+        self.assertNotIn("ENH_258", _eval_at(9.94, 10.00, 0.82, t0 + timedelta(minutes=16)))  # rollover <20m
 
-        # 4. Retest within 0.5% of Peak 1 after >=15m with rVol < 1.0 FIRES ENH_258
-        self.assertIn("ENH_258", _eval_at(9.97, 10.00, 0.82, t0 + timedelta(minutes=16)))
+        # 4. Arrival at Peak 2 after >=20m without rollover yet must NOT fire
+        self.assertNotIn("ENH_258", _eval_at(9.98, 10.00, 0.82, t0 + timedelta(minutes=21)))
+        # 4b. New high above Peak 1 (within +0.5% buffer) must NOT fire while above Peak 1 (AVEX replay)
+        self.assertNotIn("ENH_258", _eval_at(10.03, 10.03, 0.82, t0 + timedelta(minutes=22)))
 
-        # 5. Breakout >+0.5% above Peak 1 resets pattern -> ENH_258 clears
-        self.assertNotIn("ENH_258", _eval_at(10.10, 10.10, 0.82, t0 + timedelta(minutes=18)))
+        # 5. Actual rollover below Peak 1 and >=0.20% off Peak 2 retest high FIRES ENH_258
+        self.assertIn("ENH_258", _eval_at(9.95, 10.03, 0.82, t0 + timedelta(minutes=23)))
+
+        # 6. Inter-poll HOD breakout >+0.5% above Peak 1 resets pattern even if spot pulled back (MP replay)
+        self.assertNotIn("ENH_258", _eval_at(9.96, 10.08, 0.82, t0 + timedelta(minutes=24)))
+
+    def test_enh_258_blocks_opening_noise_high_atr_wiggles_and_surging_rvol(self):
+        def _run_step(engine, price, hod, rvol, dt, atr_percent=0.0, volume=None):
+            tick = _tick("UMAC", price, rvol=rvol)
+            tick["fib_forecast"] = {"pB": hod}
+            tick["atr_percent"] = atr_percent
+            if volume is not None:
+                tick["volume"] = volume
+            engine.record_tick([tick], "OPEN", ny_dt=dt)
+            out = engine.evaluate({"status": "OPEN", "tickers": [tick]}, ssot=self.ssot, fx_info=self.fx, ny_dt=dt)
+            return {m["rule_id"] for m in out["positions"][0]["triggered_mandates"]}
+
+        # A. Pre-10:00 ET opening chop must NOT fire even with pullback + rollover + low rVol
+        eng = AnalyticsEngine()
+        t_open = datetime(2026, 12, 29, 9, 33, tzinfo=NY_TZ)
+        self.assertNotIn("ENH_258", _run_step(eng, 12.98, 12.98, 0.80, t_open))
+        self.assertNotIn("ENH_258", _run_step(eng, 12.90, 12.98, 0.80, datetime(2026, 12, 29, 9, 35, tzinfo=NY_TZ)))
+        self.assertNotIn("ENH_258", _run_step(eng, 12.50, 12.98, 0.80, datetime(2026, 12, 29, 9, 45, tzinfo=NY_TZ)))
+        self.assertNotIn("ENH_258", _run_step(eng, 12.96, 12.98, 0.80, datetime(2026, 12, 29, 9, 55, tzinfo=NY_TZ)))
+        self.assertNotIn("ENH_258", _run_step(eng, 12.92, 12.98, 0.80, datetime(2026, 12, 29, 9, 57, tzinfo=NY_TZ)))
+
+        # B. UMAC 2026-12-29 replay: 8.2% ATR needs >=4.1% valley (not -3.3%), and 2.83x rVol is surging volume
+        eng = AnalyticsEngine()
+        self.assertNotIn("ENH_258", _run_step(eng, 12.98, 12.98, 3.37, datetime(2026, 12, 29, 9, 36, tzinfo=NY_TZ), atr_percent=8.2, volume=200_000))
+        self.assertNotIn("ENH_258", _run_step(eng, 12.55, 12.98, 2.83, datetime(2026, 12, 29, 9, 57, tzinfo=NY_TZ), atr_percent=8.2, volume=450_000))
+        self.assertNotIn("ENH_258", _run_step(eng, 12.97, 13.00, 2.79, datetime(2026, 12, 29, 10, 5, tzinfo=NY_TZ), atr_percent=8.2, volume=600_000))
+        self.assertNotIn("ENH_258", _run_step(eng, 12.93, 13.00, 2.50, datetime(2026, 12, 29, 10, 6, tzinfo=NY_TZ), atr_percent=8.2, volume=620_000))
+        self.assertFalse(eng._get_tracker_snapshot("UMAC")["rvol_contracting_2x"])
+
+        # C. Rapid 20-second ticks and frozen cumulative volume must NOT set rvol_contracting_2x
+        eng_fast = AnalyticsEngine()
+        t0 = datetime(2026, 12, 29, 10, 0, tzinfo=NY_TZ)
+        for i, rv in enumerate((1.70, 1.50, 1.30)):
+            eng_fast.record_tick([_tick("UMAC", 10.0, rvol=rv)], "OPEN", ny_dt=t0 + timedelta(seconds=20 * i))
+        self.assertFalse(eng_fast._get_tracker_snapshot("UMAC")["rvol_contracting_2x"])
+
+        eng_frozen = AnalyticsEngine()
+        for i, rv in enumerate((1.70, 1.50, 1.30)):
+            tick = _tick("UMAC", 10.0, rvol=rv)
+            tick["volume"] = 500_000  # unchanged volume feed -> linear decay only
+            eng_frozen.record_tick([tick], "OPEN", ny_dt=t0 + timedelta(minutes=5 * i))
+        self.assertFalse(eng_frozen._get_tracker_snapshot("UMAC")["rvol_contracting_2x"])
+
+        # D. Genuine ATR-scaled double top (>=4.1% valley on 8.2% ATR) + 5m rVol contraction (<2.0x) FIRES on rollover
+        eng_ok = AnalyticsEngine()
+        self.assertNotIn("ENH_258", _run_step(eng_ok, 13.00, 13.00, 1.70, datetime(2026, 12, 29, 9, 40, tzinfo=NY_TZ), atr_percent=8.2, volume=200_000))
+        self.assertNotIn("ENH_258", _run_step(eng_ok, 12.40, 13.00, 1.50, datetime(2026, 12, 29, 9, 55, tzinfo=NY_TZ), atr_percent=8.2, volume=320_000))  # -4.6% valley
+        self.assertNotIn("ENH_258", _run_step(eng_ok, 12.96, 13.00, 1.30, datetime(2026, 12, 29, 10, 5, tzinfo=NY_TZ), atr_percent=8.2, volume=410_000))  # arrival only
+        self.assertIn("ENH_258", _run_step(eng_ok, 12.91, 13.00, 1.28, datetime(2026, 12, 29, 10, 6, tzinfo=NY_TZ), atr_percent=8.2, volume=415_000))     # rollover confirmed
+        # Live volume surge / rebound immediately clears rvol_contracting_2x
+        self.assertNotIn("ENH_258", _run_step(eng_ok, 12.91, 13.00, 1.55, datetime(2026, 12, 29, 10, 7, tzinfo=NY_TZ), atr_percent=8.2, volume=480_000))
+        self.assertFalse(eng_ok._get_tracker_snapshot("UMAC")["rvol_contracting_2x"])
 
 
 class TestAnalyticsApiRoute(unittest.TestCase):
