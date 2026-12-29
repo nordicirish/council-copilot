@@ -94,6 +94,7 @@ def assemble_slim_tickers(raw_tickers: Any) -> list[dict]:
                     "net_gex_total": round(t.get("net_gex_total", 0.0), 3) if t.get("net_gex_total") is not None else 0.0,
                     "gamma_flip_price": _rounded(_positive(t.get("gamma_flip_price"))),
                     "fib_forecast": t.get("fib_forecast"),
+                    "order_blocks": t.get("order_blocks"),
                     "note": t.get("note"),
                 })
     return slim_tickers

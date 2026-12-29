@@ -75,7 +75,12 @@ class TestChartTerminal(unittest.TestCase):
 
     def test_chart_holdings_endpoint_includes_the_watchlist_and_council_fib_levels(self):
         fib = {"mode": "RETRACEMENT", "next_resistance": 12.2, "levels": [{"ratio": 0.236, "label": "x", "price": 12.2, "distance_pct": 1}]}
-        tickers = [{"ticker": "UMAC", "fib_forecast": fib}, {"ticker": "NEW", "fib_forecast": {"mode": "NONE", "levels": []}}, {"ticker": "RAW"}]
+        ob = {
+            "status": "OK",
+            "vap_levels": {"pdh": 12.5, "pdl": 11.4, "poc": 11.9, "vah": 12.3, "val": 11.6, "pdc": 12.0},
+            "zones": [{"kind": "BULLISH", "role": "SUPPORT", "tf": "1d", "low": 11.2, "high": 11.5, "status": "FRESH", "vol_ratio": 2.1, "formed_at": "2026-12-20", "formed_ts": 1797724800, "confluence": ["VWAP"]}],
+        }
+        tickers = [{"ticker": "UMAC", "fib_forecast": fib, "order_blocks": ob}, {"ticker": "NEW", "fib_forecast": {"mode": "NONE", "levels": []}}, {"ticker": "RAW"}]
         with patch.object(web_server, "_load_live_analytics_context", return_value=({"tickers": tickers},)), \
                 patch.object(web_server.ANALYTICS_ENGINE, "evaluate", return_value={"positions": []}), \
                 patch.object(web_server.ANALYTICS_ENGINE, "build_execution_plan", return_value={"trailing_stop_audit": []}), \
@@ -85,6 +90,12 @@ class TestChartTerminal(unittest.TestCase):
             "holdings": [],
             "watchlist": ["US:NVDA", "US:BRK-B", "YAHOO:^VIX"],
             "fib": {"US:UMAC": {"mode": "RETRACEMENT", "next": 12.2, "levels": [{"ratio": 0.236, "price": 12.2}]}},
+            "order_blocks": {
+                "US:UMAC": {
+                    "zones": [{"kind": "BULLISH", "role": "SUPPORT", "tf": "1d", "low": 11.2, "high": 11.5, "status": "FRESH", "vol_ratio": 2.1, "formed_at": "2026-12-20", "formed_ts": 1797724800, "confluence": ["VWAP"]}],
+                    "vap": {"pdh": 12.5, "pdl": 11.4, "poc": 11.9, "vah": 12.3, "val": 11.6},
+                }
+            },
         })
 
     def test_terminal_alerts_join_the_alert_feed_once(self):

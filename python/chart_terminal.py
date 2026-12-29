@@ -49,6 +49,45 @@ def fib_levels_for_charts(tickers: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
     return out
 
 
+def order_blocks_for_charts(tickers: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Active Order Block zones and Volume-at-Price anchors per chart symbol; empty tickers omitted."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for row in tickers:
+        if not isinstance(row, dict) or not row.get("ticker"):
+            continue
+        ob = row.get("order_blocks")
+        if not isinstance(ob, dict) or ob.get("status") != "OK":
+            continue
+        zones = []
+        for z in ob.get("zones") or []:
+            if not isinstance(z, dict):
+                continue
+            lo, hi = z.get("low"), z.get("high")
+            if lo is None or hi is None or float(lo) <= 0 or float(hi) <= 0:
+                continue
+            zones.append({
+                "kind": z.get("kind"),
+                "role": z.get("role"),
+                "tf": z.get("tf"),
+                "low": float(lo),
+                "high": float(hi),
+                "status": z.get("status"),
+                "vol_ratio": z.get("vol_ratio"),
+                "formed_at": z.get("formed_at"),
+                "formed_ts": z.get("formed_ts"),
+                "confluence": list(z.get("confluence") or []),
+            })
+        vap_raw = ob.get("vap_levels") or {}
+        vap = {
+            k: float(vap_raw[k])
+            for k in ("pdh", "pdl", "poc", "vah", "val")
+            if vap_raw.get(k) is not None and float(vap_raw[k]) > 0
+        }
+        if zones or vap:
+            out[_chart_symbol(row["ticker"])] = {"zones": zones, "vap": vap}
+    return out
+
+
 def holdings_for_charts(positions: List[Dict[str, Any]], stop_audit: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Shares, USD break-even (EUR cost at today's rate) and current stop per holding; None when unknown."""
     stops = {a["ticker"]: a.get("effective_stop_price") for a in stop_audit}

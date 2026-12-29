@@ -535,6 +535,7 @@ const REF = {
   },
   patterns: null, // markers, not a series
   "fib-targets": null, // drawn by the chart, checked in fib.test.js
+  "order-blocks": null, // drawn by the chart, checked in order-blocks.test.js
   rsibars: null, // candle colours, checked in indicators.test.js
   vpvr: null, // drawn by the chart, checked in the volume profile test below
   markov: null, // checked in the Markov regime test below

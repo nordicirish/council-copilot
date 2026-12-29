@@ -267,6 +267,7 @@ class App {
     $("#symbolBtn").onclick = () => this.openSymbolSearch();
     $("#indicatorsBtn").onclick = () => this.openIndicatorPicker();
     $("#fibBtn").onclick = () => this.toggleFib();
+    $("#obBtn").onclick = () => this.toggleOb();
     $("#compareBtn").onclick = () =>
       this.openSymbolSearch(
         "",
@@ -338,6 +339,7 @@ class App {
     $("#chartType").value = p.cfg.type;
     $("#logBtn").classList.toggle("on", !!p.cfg.log);
     $("#fibBtn").classList.toggle("on", this.fibOn());
+    $("#obBtn").classList.toggle("on", this.obOn());
     $("#replayBtn").classList.toggle("on", !!p.replay);
   }
 
@@ -350,6 +352,20 @@ class App {
     const mine = pane.cfg.indicators.filter((i) => i.id === "fib-targets");
     if (!mine.length) return pane.addIndicator("fib-targets");
     for (const ind of mine) ind.hidden = on; // hidden, not removed, so its settings are kept
+    pane.render(false);
+    this.syncToolbar();
+    this.persist();
+  }
+
+  obOn() {
+    return this.active.cfg.indicators.some((i) => i.id === "order-blocks" && !i.hidden);
+  }
+  toggleOb() {
+    const pane = this.active;
+    const on = this.obOn();
+    const mine = pane.cfg.indicators.filter((i) => i.id === "order-blocks");
+    if (!mine.length) return pane.addIndicator("order-blocks");
+    for (const ind of mine) ind.hidden = on;
     pane.render(false);
     this.syncToolbar();
     this.persist();

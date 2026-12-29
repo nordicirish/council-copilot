@@ -16,13 +16,20 @@ test('holdings come from the dashboard; unusable values are dropped', async () =
     { symbol: 'US:ZERO', shares: 0, break_even_usd: 1, stop_usd: 1 },
     { symbol: '<img>', shares: 1, break_even_usd: 1, stop_usd: 1 },
   ], watchlist: ['US:NVDA', '<img>'],
-    fib: { 'US:NVDA': { mode: 'EXTENSION', next: 12.5, levels: [{ ratio: 'HOD', price: 12.5 }, { ratio: 0.5, price: 0 }] }, '<b>': { levels: [{ ratio: 1, price: 1 }] }, 'US:NONE': { levels: [] } } }));
-  assert.deepEqual(r, { available: true, holdings: [{ symbol: 'US:AAPL', shares: 3, breakEven: 100.5, stop: null }], watchlist: ['US:NVDA'], fib: { 'US:NVDA': { mode: 'EXTENSION', next: 12.5, levels: [{ ratio: 'HOD', price: 12.5 }] } } });
+    fib: { 'US:NVDA': { mode: 'EXTENSION', next: 12.5, levels: [{ ratio: 'HOD', price: 12.5 }, { ratio: 0.5, price: 0 }] }, '<b>': { levels: [{ ratio: 1, price: 1 }] }, 'US:NONE': { levels: [] } },
+    order_blocks: { 'US:NVDA': { zones: [{ kind: 'BULLISH', role: 'SUPPORT', tf: '1d', low: 10, high: 11, status: 'FRESH', vol_ratio: 2.0, formed_at: '2026-12-20', formed_ts: 1797724800, confluence: ['POC'] }, { kind: 'BAD', low: 1, high: 2, status: 'FRESH' }], vap: { poc: 11.5, pdh: 0 } }, '<img>': { vap: { poc: 5 } } } }));
+  assert.deepEqual(r, {
+    available: true,
+    holdings: [{ symbol: 'US:AAPL', shares: 3, breakEven: 100.5, stop: null }],
+    watchlist: ['US:NVDA'],
+    fib: { 'US:NVDA': { mode: 'EXTENSION', next: 12.5, levels: [{ ratio: 'HOD', price: 12.5 }] } },
+    order_blocks: { 'US:NVDA': { zones: [{ kind: 'BULLISH', role: 'SUPPORT', tf: '1d', low: 10, high: 11, status: 'FRESH', vol_ratio: 2.0, formed_at: '2026-12-20', formed_ts: 1797724800, confluence: ['POC'] }], vap: { poc: 11.5 } } },
+  });
   assert.deepEqual((await from(200, '{"holdings":[]}')).watchlist, [], 'an older dashboard sends no watchlist');
 });
 
 test('no dashboard, or a broken reply, means no holdings', async () => {
-  const none = { available: false, holdings: [], watchlist: [], fib: {} };
+  const none = { available: false, holdings: [], watchlist: [], fib: {}, order_blocks: {} };
   assert.deepEqual(await from(500, ''), none);
   assert.deepEqual(await from(200, '{}'), none);
   assert.deepEqual(await holdings('http://127.0.0.1:1/'), none);

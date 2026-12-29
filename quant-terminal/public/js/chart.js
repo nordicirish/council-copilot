@@ -15,6 +15,8 @@ import { DrawingLayer, TOOL_BY_ID, constrain45, snapToOHLC } from "./drawings.js
 import { VolumeProfile, SessionVolumeProfile, RangeVolumeProfile } from "./volume-profile.js";
 import { FibTargets } from "./fib-targets.js";
 import { councilTargets } from "../lib/fib.js";
+import { OrderBlocksOverlay } from "./order-blocks.js";
+import { councilOrderBlocks } from "../lib/order-blocks.js";
 import { chartLook } from "../lib/look.js";
 
 const LW = window.LightweightCharts;
@@ -570,6 +572,10 @@ export class ChartPane {
       const council = this.app.holdings?.fib[this.cfg.symbol];
       if (council) return councilTargets(bars, council);
     }
+    if (ind.id === "order-blocks" && ind.params?.levels !== "Automatic" && !this.replay) {
+      const council = this.app.holdings?.orderBlocks?.[this.cfg.symbol];
+      if (council) return councilOrderBlocks(bars, council);
+    }
     const src = String(ind.params?.source || "");
     if (ind.tf && ind.tf !== this.cfg.tf) {
       const h = this.mtf[ind.tf];
@@ -598,6 +604,12 @@ export class ChartPane {
   // New levels arrived from the dashboard.
   refreshFib() {
     if (!this.shown.length || !this.cfg.indicators.some((i) => i.id === "fib-targets")) return;
+    this.renderIndicators();
+    this.updateLegend();
+  }
+
+  refreshOrderBlocks() {
+    if (!this.shown.length || !this.cfg.indicators.some((i) => i.id === "order-blocks")) return;
     this.renderIndicators();
     this.updateLegend();
   }
@@ -675,6 +687,11 @@ export class ChartPane {
         const ft = new FibTargets(this, res.fibTargets);
         this.main.attachPrimitive(ft);
         this.vpPrims.push(ft);
+      }
+      if (res.orderBlocks) {
+        const ob = new OrderBlocksOverlay(this, res.orderBlocks);
+        this.main.attachPrimitive(ob);
+        this.vpPrims.push(ob);
       }
       const outs = def.outputs.filter((o) => Array.isArray(res[o.key]));
       if (!outs.length) continue;
@@ -780,13 +797,30 @@ export class ChartPane {
       const def = BY_ID[ind.id];
       if (!def) continue;
       const res = this.indResults[ind.uid] || {};
-      const params = res.fibTargets ? `· ${res.fibTargets.note}` : this.indicatorParamsLabel(ind);
+      const params = res.fibTargets
+        ? `· ${res.fibTargets.note}`
+        : res.orderBlocks
+          ? `· ${res.orderBlocks.note}`
+          : this.indicatorParamsLabel(ind);
+      const obLegend = res.orderBlocks
+        ? (() => {
+            const parts = [];
+            const sup = (res.orderBlocks.zones || []).find((z) => z.role === "SUPPORT");
+            const resZ = (res.orderBlocks.zones || []).find((z) => z.role === "RESISTANCE");
+            if (sup) parts.push(`<span style="color:#26a69a">Sup ${fmtPrice(sup.low)}–${fmtPrice(sup.high)} (${esc(sup.status)})</span>`);
+            if (resZ) parts.push(`<span style="color:#ef5350">Res ${fmtPrice(resZ.low)}–${fmtPrice(resZ.high)} (${esc(resZ.status)})</span>`);
+            if (res.orderBlocks.vap?.poc) parts.push(`<span style="color:#fbc02d">POC ${fmtPrice(res.orderBlocks.vap.poc)}</span>`);
+            return parts.length ? parts.join(" · ") : '<span class="muted">no active zones</span>';
+          })()
+        : null;
       const vals = res.error
         ? `<span class="down">${esc(res.error)}</span>`
         : res.pending
           ? '<span class="muted">loading…</span>'
           : res.fibTargets
           ? res.fibTargets.levels.map((l) => `<span style="color:${l.color}" title="${esc(l.name)}: ${fmtPct(l.pct)} from here">${esc(l.name)} ${l === res.fibTargets.next ? `<b>${fmtPrice(l.price)}</b>` : fmtPrice(l.price)}</span>`).join(" · ")
+          : obLegend !== null
+            ? obLegend
           : def.outputs
             .map((o) => {
               const v = res[o.key]?.[i];

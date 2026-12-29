@@ -603,6 +603,17 @@ def _compact_data_packet_for_llm(
         levels = fib.get("levels") if isinstance(fib, collections.abc.Mapping) else None
         if levels and all(isinstance(x, collections.abc.Mapping) and x.get("label") for x in levels):
             compact_tickers[-1]["fib_forecast"] = {**fib, "levels": {x["label"]: x.get("price") for x in levels}}
+        ob = compact_tickers[-1].get("order_blocks")
+        if isinstance(ob, collections.abc.Mapping):
+            try:
+                from order_blocks import compact_order_blocks_for_llm
+            except ImportError:
+                from python.order_blocks import compact_order_blocks_for_llm
+            compacted_ob = compact_order_blocks_for_llm(dict(ob))
+            if compacted_ob:
+                compact_tickers[-1]["order_blocks"] = compacted_ob
+            else:
+                compact_tickers[-1].pop("order_blocks", None)
 
     compact_analytics: Optional[Dict[str, Any]] = None
     if isinstance(precomputed_analytics, collections.abc.Mapping):
@@ -4270,10 +4281,12 @@ def get_chart_holdings():
     context = _load_live_analytics_context()
     positions = ANALYTICS_ENGINE.evaluate(*context)["positions"]
     stop_audit = ANALYTICS_ENGINE.build_execution_plan(*context)["trailing_stop_audit"]
+    tickers = context[0].get("tickers") or []
     return DecimalJSONResponse({
         "holdings": chart_terminal.holdings_for_charts(positions, stop_audit),
         "watchlist": chart_terminal.watchlist_for_charts(get_watch_list()),
-        "fib": chart_terminal.fib_levels_for_charts(context[0].get("tickers") or []),
+        "fib": chart_terminal.fib_levels_for_charts(tickers),
+        "order_blocks": chart_terminal.order_blocks_for_charts(tickers),
     })
 
 

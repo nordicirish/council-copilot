@@ -144,6 +144,14 @@ except ImportError:
     from python import thresholds
 
 try:
+    import order_blocks as _order_blocks_mod
+except ImportError:
+    try:
+        from python import order_blocks as _order_blocks_mod
+    except ImportError:
+        _order_blocks_mod = None
+
+try:
     from persistence import get_persistence_service, PersistenceValidationError
     from persistence.contracts import (
         format_financial_decimal,
@@ -7266,7 +7274,8 @@ def fetch_stocks(state=None):
             "score": t.get("score"),
             "dealer_posture": t.get("dealer_posture"),
             "net_gex_total": t.get("net_gex_total"),
-            "fib_forecast": t.get("fib_forecast")
+            "fib_forecast": t.get("fib_forecast"),
+            "order_blocks": t.get("order_blocks"),
         })
     return compact_tickers
 
@@ -8038,7 +8047,31 @@ def run_daemon():
                         session_change_pct=_session_chg_pct,
                         trend=_trend_label,
                         market_status=status,
-                    )
+                    ),
+                    "order_blocks": (
+                        _order_blocks_mod.compute_order_block_summary(
+                            sym,
+                            float(p),
+                            cache.history.get(sym),
+                            allow_async_intraday=(not is_scout),
+                            vwap=float(vwap or 0.0) or None,
+                            ma_20=float(to_float(techs.get("SMA_20"), default=0.0) or 0.0) or None,
+                            ma_50=float(to_float(techs.get("SMA_50"), default=0.0) or 0.0) or None,
+                            ma_200=float(to_float(techs.get("SMA_200"), default=0.0) or 0.0) or None,
+                            gamma_flip_price=float(to_float(gex_data.get("flip_price"), default=0.0) or 0.0) or None,
+                            strike_oi_magnet=float(to_float(gex_data.get("strike_oi_magnet"), default=0.0) or 0.0) or None,
+                            atr=float(to_float(techs.get("ATR"), default=0.0) or 0.0) or None,
+                        )
+                        if (
+                            _order_blocks_mod is not None
+                            and actionable
+                            and p > 0
+                            and sym not in INVERSE_MACRO
+                            and not sym.startswith("^")
+                            and "=" not in sym
+                        )
+                        else None
+                    ),
                 }
                 if is_scout:
                     item_dict["_isScout"] = True

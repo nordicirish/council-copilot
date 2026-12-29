@@ -4,6 +4,7 @@
 // Every series is a plain array the same length as the bars; missing values are NaN.
 
 import { fibTargets } from "./fib.js";
+import { autoOrderBlocks } from "./order-blocks.js";
 
 const N = NaN;
 const isNum = (v) => typeof v === "number" && !Number.isNaN(v);
@@ -2549,6 +2550,20 @@ export const INDICATORS = [
     ],
     outputs: [],
     calc: (bars, p) => fibTargets(bars, p.length),
+  },
+  {
+    // Institutional Order Blocks (Supply/Demand & Breakers) + Bloomberg-style VAP (POC/VAH/VAL/PDH/PDL).
+    // Uses Council Copilot's multi-timeframe zones when running, falling back to Automatic bar detection.
+    id: "order-blocks",
+    name: "Order Blocks / VAP",
+    group: "Trend",
+    overlay: true,
+    inputs: [
+      { key: "levels", label: "Levels", type: "select", options: ["Council", "Automatic"], default: "Council" },
+      { key: "length", label: "Automatic: bars to scan", type: "int", default: 120, min: 14 },
+    ],
+    outputs: [],
+    calc: (bars, p) => autoOrderBlocks(bars, p.length),
   },
   {
     id: "patterns",
