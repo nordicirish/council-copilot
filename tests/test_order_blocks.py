@@ -179,6 +179,24 @@ class TestOrderBlocksEngine(unittest.TestCase):
         self.assertEqual(ob_llm["nearest_support_ob"]["low"], 9.85)
         self.assertIn("vap_levels", ob_llm)
 
+        # Subagent pre-hydration also receives compacted order_blocks without bulky zones
+        import json
+        import agent_framework
+        pre_raw = agent_framework.build_subagent_prehydration_json(
+            [
+                {"ticker": "UMAC", "price": 10.05, "price_validity": "VALID", "freshness": "CURRENT", "order_blocks": summary},
+                {"ticker": "EMPTY", "price": 5.0, "price_validity": "VALID", "freshness": "CURRENT", "order_blocks": {"status": "UNAVAILABLE"}},
+            ],
+            {},
+            "OPEN",
+        )
+        pre_parsed = json.loads(pre_raw)
+        by_sym = {t["ticker"]: t for t in pre_parsed["tickers"]}
+        self.assertIn("order_blocks", by_sym["UMAC"])
+        self.assertNotIn("zones", by_sym["UMAC"]["order_blocks"])
+        self.assertEqual(by_sym["UMAC"]["order_blocks"]["in_zone"], "BULLISH_OB")
+        self.assertNotIn("order_blocks", by_sym["EMPTY"])
+
 
 if __name__ == "__main__":
     unittest.main()

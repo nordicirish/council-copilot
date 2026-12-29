@@ -227,6 +227,15 @@ def build_subagent_prehydration_json(
                 val = t.get(field)
                 if val is not None and val != "":
                     entry[field] = val
+            raw_ob = t.get("order_blocks")
+            if isinstance(raw_ob, dict):
+                try:
+                    from order_blocks import compact_order_blocks_for_llm
+                except ImportError:
+                    from python.order_blocks import compact_order_blocks_for_llm
+                compacted_ob = compact_order_blocks_for_llm(raw_ob)
+                if compacted_ob:
+                    entry["order_blocks"] = compacted_ob
             compact_tickers.append(entry)
 
     snapshot: Dict[str, Any] = {
@@ -3056,6 +3065,11 @@ class AgentFramework:
                                                 "ticker": t.get("ticker"),
                                                 "price": t.get("price"),
                                                 "vwap": t.get("vwap"),
+                                                **(
+                                                    {"order_blocks": t["order_blocks"]}
+                                                    if isinstance(t.get("order_blocks"), dict) and t["order_blocks"]
+                                                    else {}
+                                                ),
                                             }
                                             for t in data["tickers"]
                                         ]
