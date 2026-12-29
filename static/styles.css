@@ -2820,7 +2820,9 @@ td.num-col {
 .sentinel-peak-row {
     margin: 4px 0 6px;
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
 }
 
 .sentinel-check-label {
