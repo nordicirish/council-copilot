@@ -7,7 +7,7 @@
     <title>Council Copilot</title>
     <meta name="description" content="Council Copilot — Real-time market intelligence and advisory council dashboard">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=20.01">
+    <link rel="stylesheet" href="styles.css?v=20.02">
     <link rel="stylesheet" href="modern_ui.css?v=20.01">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1460,6 +1460,32 @@
         </div>
     </div>
 
+    <!-- ─── News Summary Sources Modal (native dialog) ─── -->
+    <dialog id="news-sources-dialog" class="news-sources-dialog" closedby="any" aria-labelledby="news-sources-title">
+        <div class="nsd-header">
+            <div class="nsd-title-group">
+                <h1 id="news-sources-title" class="nsd-title">News sources</h1>
+                <span id="news-sources-sentiment"></span>
+            </div>
+            <form method="dialog" class="nsd-close-form">
+                <button type="submit" id="news-sources-close-btn" class="modal-close" aria-label="Close" autofocus>&times;</button>
+            </form>
+        </div>
+        <div id="news-sources-summary" class="nsd-summary"></div>
+        <div class="nsd-section">
+            <div class="nsd-section-head">
+                <span class="nsd-section-label">Source links</span>
+                <span id="news-sources-provenance" class="nsd-provenance"></span>
+            </div>
+            <div id="news-sources-status" class="nsd-status" role="status" aria-live="polite"></div>
+            <ul id="news-sources-list" class="nsd-list"></ul>
+        </div>
+        <div class="nsd-further">
+            <span class="nsd-section-label">Further reading</span>
+            <div id="news-sources-further" class="nsd-further-links"></div>
+        </div>
+    </dialog>
+
     <script src="portfolio.js?v=18.86"></script>
     <script src="alerts_monitor.js?v=19.78"></script>
     <script src="positions_analytics.js?v=19.82"></script>
@@ -1468,7 +1494,7 @@
     <script src="watchlist_scout.js?v=19.76"></script>
     <script src="macro_analytics.js?v=19.76"></script>
     <script src="action_brief.js?v=19.77"></script>
-    <script src="research_digest.js?v=19.83"></script>
+    <script src="research_digest.js?v=19.84"></script>
     <script src="market_table.js?v=19.80"></script>
     <script src="app.js?v=19.80"></script>
     <script src="sector_rotation.js?v=19.75"></script>

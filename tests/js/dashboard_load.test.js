@@ -566,10 +566,50 @@ const API = {
             lookback_hours: 48,
             tickers: {
                 SMCI: { finbert_sentiment: 0.4, headline_count: 4, top_headline: 'SMCI headline', one_line_summary: 'Server demand lifts outlook <img src=x onerror=alert(1)>', sentiment_score: 0.62, catalyst_type: 'guidance', earnings_call_tone: 'n/a', llm_reviewed: true },
-                NVDA: { finbert_sentiment: 0.7, headline_count: 6, top_headline: 'NVIDIA beats', one_line_summary: 'NVIDIA beat estimates and raised guidance.', sentiment_score: 0.8, catalyst_type: 'earnings', earnings_call_tone: 'bullish', llm_reviewed: true },
+                NVDA: {
+                    finbert_sentiment: 0.7,
+                    headline_count: 6,
+                    top_headline: 'NVIDIA beats',
+                    one_line_summary: 'NVIDIA beat estimates and raised guidance.',
+                    sentiment_score: 0.8,
+                    catalyst_type: 'earnings',
+                    earnings_call_tone: 'bullish',
+                    llm_reviewed: true,
+                    articles: [
+                        {
+                            title: 'NVDA Form 8-K Earnings Release (Ex-99.1)',
+                            url: 'https://www.sec.gov/Archives/edgar/data/1045810/0001/ex99-1.htm',
+                            publisher: 'SEC EDGAR',
+                            published_at_utc: '2026-11-26T16:00:00Z',
+                        },
+                        {
+                            title: 'NVIDIA beats Q3 estimates <img src=x onerror=alert(1)>',
+                            url: 'https://finance.yahoo.com/news/nvidia-beats-q3.html',
+                            publisher: 'Reuters',
+                            published_at_utc: '2026-11-26T17:00:00Z',
+                        },
+                        {
+                            title: 'Unsafe javascript link must be stripped',
+                            url: 'javascript:alert(1)',
+                            publisher: 'Evil',
+                        },
+                    ],
+                },
                 AMD: { finbert_sentiment: -0.35, headline_count: 2, top_headline: 'AMD slips on downgrade' },
             },
         },
+    },
+    '/api/news_digest/AMD/sources': {
+        ticker: 'AMD',
+        source: 'live_headlines',
+        articles: [
+            {
+                title: 'AMD slips after analyst downgrade',
+                url: 'https://finance.yahoo.com/news/amd-downgrade.html',
+                publisher: 'MarketWatch',
+                published_at_utc: '2026-11-26T17:30:00Z',
+            },
+        ],
     },
     '/api/colab/artifacts/quant_scout': {
         artifact_type: 'quant_scout',
@@ -1942,6 +1982,53 @@ async function main() {
         assert(digestBadge && digestBadge.textContent.includes('Fresh'), `digest freshness badge missing: ${digestBadge && digestBadge.textContent}`);
         const post = colabJobPosts.find((p) => p.path === '/api/colab/jobs/news_digest');
         assert(post, 'Run News & Earnings Digest should POST /api/colab/jobs/news_digest');
+    });
+    const nvdaSourcesBtn = window.document.querySelector('#universe-catalysts-list .uc-sources-btn[data-news-ticker="NVDA"]');
+    const amdSourcesBtn = window.document.querySelector('#universe-catalysts-list .uc-sources-btn[data-news-ticker="AMD"]');
+    const smciFinderSourcesBtn = window.document.querySelector('#scout-rankings-tbody .uc-sources-btn[data-news-ticker="SMCI"]');
+    if (nvdaSourcesBtn) nvdaSourcesBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+    const nvdaDialogLinks = [...window.document.querySelectorAll('#news-sources-list a.nsd-link')].map((a) => ({
+        href: a.getAttribute('href'),
+        target: a.getAttribute('target'),
+        rel: a.getAttribute('rel'),
+        text: a.textContent,
+    }));
+    const nvdaDialogOpen = window.document.getElementById('news-sources-dialog').hasAttribute('open');
+    const nvdaDialogTitle = window.document.getElementById('news-sources-title').textContent;
+    const nvdaDialogProvenance = window.document.getElementById('news-sources-provenance').textContent;
+    const nvdaDialogHasImg = Boolean(window.document.getElementById('news-sources-dialog').querySelector('img'));
+    const nvdaFurtherLinks = [...window.document.querySelectorAll('#news-sources-further a')].map((a) => a.getAttribute('href'));
+    if (amdSourcesBtn) amdSourcesBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+    const amdDialogLinks = [...window.document.querySelectorAll('#news-sources-list a.nsd-link')].map((a) => a.getAttribute('href'));
+    const amdDialogProvenance = window.document.getElementById('news-sources-provenance').textContent;
+    window.document.getElementById('news-sources-close-btn').click();
+    const newsDialogClosedAfterClick = !window.document.getElementById('news-sources-dialog').hasAttribute('open');
+    check('News summaries sources modal: native dialog shows safe saved links, live fallback, and further reading', () => {
+        const dialog = window.document.getElementById('news-sources-dialog');
+        assert(dialog && dialog.tagName === 'DIALOG', 'News sources modal must use native <dialog>');
+        assert.strictEqual(dialog.getAttribute('closedby'), 'any', 'News sources dialog should use closedby="any"');
+        assert(!dialog.hasAttribute('role') && !dialog.hasAttribute('aria-modal'), 'Native <dialog> must not duplicate role="dialog" or aria-modal');
+        assert(nvdaSourcesBtn && nvdaSourcesBtn.textContent.includes('(2)'), `NVDA button should count valid links only: ${nvdaSourcesBtn && nvdaSourcesBtn.textContent}`);
+        assert(amdSourcesBtn && amdSourcesBtn.textContent.includes('Sources'), 'AMD row should include a Sources trigger button');
+        assert(smciFinderSourcesBtn, 'Stock Finder digest line should include a Sources trigger button');
+        assert(nvdaDialogOpen, 'Clicking NVDA Sources should open #news-sources-dialog');
+        assert(nvdaDialogTitle.includes('NVDA'), `Dialog title should name NVDA: ${nvdaDialogTitle}`);
+        assert.strictEqual(nvdaDialogProvenance, 'From this digest');
+        assert(!nvdaDialogHasImg, 'News source titles must be escaped');
+        assert.strictEqual(nvdaDialogLinks.length, 2, `Expected 2 safe links (unsafe javascript: stripped): ${JSON.stringify(nvdaDialogLinks)}`);
+        assert(nvdaDialogLinks.every((l) => /^https:\/\//.test(l.href) && l.target === '_blank' && l.rel === 'noopener noreferrer'), 'All external article links must be safe https with noopener noreferrer');
+        assert(nvdaFurtherLinks.some((h) => h.includes('finance.yahoo.com/quote/NVDA/news/')), 'Further reading should include Yahoo Finance News');
+        assert(nvdaFurtherLinks.some((h) => h.includes('sec.gov')), 'Further reading should include SEC Filings');
+        assert(nvdaFurtherLinks.some((h) => h.includes('open_charts.html?symbol=NVDA')), 'Further reading should include Quant Terminal Chart');
+        assert(calls.includes('GET /api/news_digest/AMD/sources'), 'Legacy digest entry without saved articles should query /api/news_digest/AMD/sources');
+        assert.deepStrictEqual(amdDialogLinks, ['https://finance.yahoo.com/news/amd-downgrade.html']);
+        assert.strictEqual(amdDialogProvenance, 'Latest headlines');
+        assert(newsDialogClosedAfterClick, 'Close button should close #news-sources-dialog');
+        const stylesCssSrc = read(path.join(staticDir, 'styles.css'));
+        assert(/dialog\.news-sources-dialog:modal\s*\{[^}]*overscroll-behavior:\s*contain/i.test(stylesCssSrc), 'Modal dialog must contain scroll chaining');
+        assert(/dialog\.news-sources-dialog::backdrop\s*\{[^}]*overflow:\s*hidden[^}]*overscroll-behavior:\s*contain/i.test(stylesCssSrc), 'Dialog backdrop must set overflow:hidden and overscroll-behavior:contain');
     });
     const digestTickers = API['/api/colab/artifacts/news_digest'].data.tickers;
     const digestSaved = { ...digestTickers };

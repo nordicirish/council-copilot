@@ -34,8 +34,10 @@ try:
     from colab_workers.walk_forward_worker import evaluate_proposal_gate, rule_deltas_improve_baseline
     from colab_workers.sec_nlp_worker import LLM_REVIEW_FLAGS, LLM_SUMMARY_MAX_CHARS
     from colab_workers.news_digest_worker import (
+        ARTICLE_URL_MAX_CHARS as NEWS_ARTICLE_URL_MAX_CHARS,
         CATALYST_TYPES as NEWS_CATALYST_TYPES,
         EARNINGS_TONES as NEWS_EARNINGS_TONES,
+        PUBLISHER_MAX_CHARS as NEWS_PUBLISHER_MAX_CHARS,
         SUMMARY_MAX_CHARS as NEWS_SUMMARY_MAX_CHARS,
         TOP_HEADLINE_MAX_CHARS as NEWS_TOP_HEADLINE_MAX_CHARS,
     )
@@ -44,8 +46,10 @@ except ImportError:
     from python.colab_workers.walk_forward_worker import evaluate_proposal_gate, rule_deltas_improve_baseline
     from python.colab_workers.sec_nlp_worker import LLM_REVIEW_FLAGS, LLM_SUMMARY_MAX_CHARS
     from python.colab_workers.news_digest_worker import (
+        ARTICLE_URL_MAX_CHARS as NEWS_ARTICLE_URL_MAX_CHARS,
         CATALYST_TYPES as NEWS_CATALYST_TYPES,
         EARNINGS_TONES as NEWS_EARNINGS_TONES,
+        PUBLISHER_MAX_CHARS as NEWS_PUBLISHER_MAX_CHARS,
         SUMMARY_MAX_CHARS as NEWS_SUMMARY_MAX_CHARS,
         TOP_HEADLINE_MAX_CHARS as NEWS_TOP_HEADLINE_MAX_CHARS,
     )
@@ -1103,9 +1107,11 @@ def validate_backtest_evidence_artifact(payload: Any) -> Dict[str, Any]:
 
 
 NEWS_DIGEST_MAX_TICKERS = 1000
+NEWS_MAX_ARTICLES_PER_TICKER = 8
 # Strings longer than this are rejected outright (fail closed); shorter ones are sanitized + capped.
 _NEWS_STRING_HARD_LIMIT = 400
 _NEWS_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_NEWS_HTTP_URL_RE = re.compile(r"^https?://[^\s\"'<>\x00-\x1f\x7f]+$", re.IGNORECASE)
 
 
 def _sanitize_news_string(val: Any, field: str, cap: int) -> str:
@@ -1117,6 +1123,42 @@ def _sanitize_news_string(val: Any, field: str, cap: int) -> str:
     if not clean:
         raise ValueError(f"{field} must be non-empty.")
     return clean
+
+
+def _validate_news_articles(raw: Any, sym: str) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list) or len(raw) > NEWS_MAX_ARTICLES_PER_TICKER:
+        raise ValueError(
+            f"news_digest.tickers[{sym}].articles must be a list of at most {NEWS_MAX_ARTICLES_PER_TICKER} items."
+        )
+    allowed_keys = {"title", "url", "publisher", "published_at_utc"}
+    cleaned: List[Dict[str, Any]] = []
+    seen_urls = set()
+    for idx, item in enumerate(raw):
+        prefix = f"news_digest.tickers[{sym}].articles[{idx}]"
+        if not isinstance(item, dict):
+            raise ValueError(f"{prefix} must be a dictionary.")
+        unknown = set(item.keys()) - allowed_keys
+        if unknown:
+            raise ValueError(f"Unknown field(s) in {prefix}: {sorted(unknown)}")
+        url_raw = item.get("url")
+        if not isinstance(url_raw, str):
+            raise ValueError(f"{prefix}.url must be a string.")
+        url = url_raw.strip()
+        if not url or len(url) > NEWS_ARTICLE_URL_MAX_CHARS or not _NEWS_HTTP_URL_RE.match(url):
+            raise ValueError(f"{prefix}.url must be a valid http(s) URL <= {NEWS_ARTICLE_URL_MAX_CHARS} chars.")
+        title = _sanitize_news_string(item.get("title"), f"{prefix}.title", NEWS_TOP_HEADLINE_MAX_CHARS)
+        rec: Dict[str, Any] = {"title": title, "url": url}
+        if item.get("publisher") is not None:
+            rec["publisher"] = _sanitize_news_string(item["publisher"], f"{prefix}.publisher", NEWS_PUBLISHER_MAX_CHARS)
+        if item.get("published_at_utc") is not None:
+            pub = item["published_at_utc"]
+            if not isinstance(pub, str) or not _ISO_UTC_RE.match(pub.strip()):
+                raise ValueError(f"{prefix}.published_at_utc must be a UTC ISO-8601 timestamp.")
+            rec["published_at_utc"] = pub.strip()
+        if url not in seen_urls:
+            seen_urls.add(url)
+            cleaned.append(rec)
+    return cleaned
 
 
 def _validate_news_digest_artifact(payload: Any) -> Dict[str, Any]:
@@ -1138,7 +1180,7 @@ def _validate_news_digest_artifact(payload: Any) -> Dict[str, Any]:
         raise ValueError(f"news_digest.tickers must be a dictionary of at most {NEWS_DIGEST_MAX_TICKERS} entries.")
 
     required = {"finbert_sentiment", "headline_count"}
-    allowed = required | {"top_headline", "one_line_summary", "sentiment_score", "catalyst_type", "earnings_call_tone", "llm_reviewed"}
+    allowed = required | {"top_headline", "one_line_summary", "sentiment_score", "catalyst_type", "earnings_call_tone", "llm_reviewed", "articles"}
     cleaned: Dict[str, Dict[str, Any]] = {}
     for raw_sym, entry in raw_tickers.items():
         sym = str(raw_sym or "").strip().upper()
@@ -1179,6 +1221,8 @@ def _validate_news_digest_artifact(payload: Any) -> Dict[str, Any]:
             if not isinstance(entry["llm_reviewed"], bool):
                 raise ValueError(f"news_digest.tickers[{sym}].llm_reviewed must be a boolean.")
             clean_entry["llm_reviewed"] = entry["llm_reviewed"]
+        if entry.get("articles") is not None:
+            clean_entry["articles"] = _validate_news_articles(entry["articles"], sym)
         cleaned[sym] = clean_entry
     out["tickers"] = cleaned
     return out

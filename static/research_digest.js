@@ -102,13 +102,46 @@ function _sentimentPillHtml(val) {
     return `<span class="digest-sent-pill ${cls}" title="News sentiment ${n.toFixed(2)} (−1 to +1)">${word} ${n >= 0 ? '+' : ''}${n.toFixed(2)}</span>`;
 }
 
+function _rdSafeHttpUrl(raw) {
+    const s = String(raw || '').trim();
+    return /^https?:\/\/[^\s"'<>]+$/i.test(s) ? s : '';
+}
+
+function _newsDigestArticles(entry) {
+    if (!entry || !Array.isArray(entry.articles)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of entry.articles) {
+        if (!item || typeof item !== 'object') continue;
+        const url = _rdSafeHttpUrl(item.url);
+        const title = String(item.title || '').trim();
+        if (!url || !title || seen.has(url)) continue;
+        seen.add(url);
+        out.push({
+            title,
+            url,
+            publisher: String(item.publisher || '').trim(),
+            published_at_utc: String(item.published_at_utc || '').trim(),
+        });
+    }
+    return out;
+}
+
+function _newsSourcesBtnHtml(sym, entry, extraClass = '') {
+    const escSym = _rdEscHtml(sym);
+    const articles = _newsDigestArticles(entry);
+    const countTxt = articles.length ? ` (${articles.length})` : '';
+    const cls = extraClass ? `uc-sources-btn ${extraClass}` : 'uc-sources-btn';
+    return `<button type="button" class="${cls}" data-news-ticker="${escSym}" aria-label="View news sources and further links for ${escSym}" title="Open source articles and further reading for ${escSym}">Sources${countTxt} ↗</button>`;
+}
+
 function _newsDigestLineHtml(sym) {
     const e = _digestEntry(sym);
     if (!e) return '';
     const text = e.one_line_summary || e.top_headline;
     if (!text) return '';
     const sent = e.sentiment_score != null ? e.sentiment_score : e.finbert_sentiment;
-    return `<div class="digest-line">${_sentimentPillHtml(sent)} <span>${_rdEscHtml(text)}</span></div>`;
+    return `<div class="digest-line">${_sentimentPillHtml(sent)} <span>${_rdEscHtml(text)}</span> ${_newsSourcesBtnHtml(sym, e, 'digest-sources-btn')}</div>`;
 }
 
 async function fetchNewsDigest() {
@@ -183,7 +216,7 @@ function renderUniverseCatalysts() {
         const cat = Object.prototype.hasOwnProperty.call(NEWS_CATALYST_LABELS, e.catalyst_type) ? NEWS_CATALYST_LABELS[e.catalyst_type] : '';
         const tone = e.earnings_call_tone && e.earnings_call_tone !== 'n/a' ? `Earnings tone: ${_rdEscHtml(e.earnings_call_tone)}` : '';
         const tags = [cat, tone].filter(Boolean).join(' · ');
-        return `<div class="uc-row"><strong class="uc-sym">${_rdEscHtml(sym)}</strong>${_sentimentPillHtml(e.sentiment_score != null ? e.sentiment_score : e.finbert_sentiment)}<span class="uc-text">${_rdEscHtml(e.one_line_summary || e.top_headline)}${tags ? ` <em class="uc-tags">${tags}</em>` : ''}</span></div>`;
+        return `<div class="uc-row"><strong class="uc-sym">${_rdEscHtml(sym)}</strong>${_sentimentPillHtml(e.sentiment_score != null ? e.sentiment_score : e.finbert_sentiment)}<span class="uc-text">${_rdEscHtml(e.one_line_summary || e.top_headline)}${tags ? ` <em class="uc-tags">${tags}</em>` : ''}</span>${_newsSourcesBtnHtml(sym, e)}</div>`;
     };
     const group = (title, rows, limit) => (rows.length
         ? `<h4 class="uc-group">${title}</h4>${rows.slice(0, _showAllNews ? rows.length : limit).map(rowHtml).join('')}` : '');
@@ -198,6 +231,136 @@ function renderUniverseCatalysts() {
     }
 }
 window.renderUniverseCatalysts = renderUniverseCatalysts;
+
+let _newsSourcesReqSeq = 0;
+
+function _formatNewsSourceTime(isoStr) {
+    const raw = String(isoStr || '').trim();
+    if (!raw) return '';
+    return raw.replace('T', ' ').replace(/:\d{2}(\.\d+)?Z$/, ' UTC').replace(/Z$/, ' UTC');
+}
+
+function _renderNewsSourcesItems(listEl, statusEl, articles, emptyMessage) {
+    if (!listEl) return;
+    const valid = _newsDigestArticles({ articles });
+    if (!valid.length) {
+        listEl.innerHTML = '';
+        if (statusEl) statusEl.textContent = emptyMessage || 'No individual article links were saved for this summary. Use the research links below.';
+        return;
+    }
+    if (statusEl) statusEl.textContent = '';
+    listEl.innerHTML = valid.map((a) => {
+        const isSec = a.publisher.toUpperCase() === 'SEC EDGAR' || /^https?:\/\/(www\.)?sec\.gov\//i.test(a.url);
+        const pubHtml = a.publisher
+            ? `<span class="nsd-pub${isSec ? ' is-sec' : ''}">${_rdEscHtml(a.publisher)}</span>`
+            : '';
+        const timeTxt = _formatNewsSourceTime(a.published_at_utc);
+        const timeHtml = timeTxt ? `<span class="nsd-time">${_rdEscHtml(timeTxt)}</span>` : '';
+        const metaHtml = (pubHtml || timeHtml) ? `<span class="nsd-item-meta">${pubHtml}${timeHtml}</span>` : '';
+        return `<li class="nsd-item"><a class="nsd-link" href="${_rdEscHtml(a.url)}" target="_blank" rel="noopener noreferrer"><span class="nsd-link-title">${_rdEscHtml(a.title)}</span><span class="nsd-link-arrow" aria-hidden="true">↗</span></a>${metaHtml}</li>`;
+    }).join('');
+}
+
+function closeNewsSourcesModal() {
+    const dialog = document.getElementById('news-sources-dialog');
+    if (!dialog) return;
+    if (typeof dialog.close === 'function') {
+        if (dialog.open) dialog.close();
+    } else {
+        dialog.removeAttribute('open');
+    }
+}
+
+async function openNewsSourcesModal(ticker) {
+    const sym = String(ticker || '').trim().toUpperCase();
+    const dialog = document.getElementById('news-sources-dialog');
+    if (!sym || !dialog) return;
+    const entry = _digestEntry(sym) || {};
+    const titleEl = document.getElementById('news-sources-title');
+    const sentEl = document.getElementById('news-sources-sentiment');
+    const summaryEl = document.getElementById('news-sources-summary');
+    const provEl = document.getElementById('news-sources-provenance');
+    const statusEl = document.getElementById('news-sources-status');
+    const listEl = document.getElementById('news-sources-list');
+    const furtherEl = document.getElementById('news-sources-further');
+
+    if (titleEl) titleEl.textContent = `${sym} — News & Sources`;
+    const sentVal = entry.sentiment_score != null ? entry.sentiment_score : entry.finbert_sentiment;
+    if (sentEl) sentEl.innerHTML = _sentimentPillHtml(sentVal);
+
+    if (summaryEl) {
+        const mainText = String(entry.one_line_summary || entry.top_headline || '').trim();
+        const topHl = String(entry.top_headline || '').trim();
+        const cat = Object.prototype.hasOwnProperty.call(NEWS_CATALYST_LABELS, entry.catalyst_type) ? NEWS_CATALYST_LABELS[entry.catalyst_type] : '';
+        const tone = entry.earnings_call_tone && entry.earnings_call_tone !== 'n/a' ? `Earnings tone: ${_rdEscHtml(entry.earnings_call_tone)}` : '';
+        const tags = [cat, tone].filter(Boolean).join(' · ');
+        const headlineHtml = (topHl && topHl !== mainText)
+            ? `<div class="nsd-top-headline"><strong>Top headline:</strong> ${_rdEscHtml(topHl)}</div>`
+            : '';
+        summaryEl.innerHTML = (mainText ? `<p class="nsd-summary-text">${_rdEscHtml(mainText)}${tags ? ` <em class="uc-tags">${tags}</em>` : ''}</p>` : '') + headlineHtml;
+    }
+
+    if (furtherEl) {
+        const enc = encodeURIComponent(sym);
+        const encQ = encodeURIComponent(`${sym} stock`);
+        furtherEl.innerHTML = [
+            `<a class="nsd-further-link" href="https://finance.yahoo.com/quote/${enc}/news/" target="_blank" rel="noopener noreferrer">Yahoo Finance News ↗</a>`,
+            `<a class="nsd-further-link" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=${enc}&amp;type=8-K&amp;dateb=&amp;owner=include&amp;count=20" target="_blank" rel="noopener noreferrer">SEC Filings (8-K) ↗</a>`,
+            `<a class="nsd-further-link" href="https://news.google.com/search?q=${encQ}" target="_blank" rel="noopener noreferrer">Google News ↗</a>`,
+            `<a class="nsd-further-link" href="open_charts.html?symbol=${enc}" target="quant-terminal">📈 Chart</a>`,
+        ].join('');
+    }
+
+    const reqSeq = ++_newsSourcesReqSeq;
+    const savedArticles = _newsDigestArticles(entry);
+
+    if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+    } else {
+        dialog.setAttribute('open', '');
+    }
+
+    if (savedArticles.length) {
+        if (provEl) provEl.textContent = 'From this digest';
+        _renderNewsSourcesItems(listEl, statusEl, savedArticles, '');
+        return;
+    }
+
+    if (provEl) provEl.textContent = 'Looking up recent links…';
+    if (listEl) listEl.innerHTML = '';
+    if (statusEl) statusEl.textContent = `Loading recent source links for ${sym}…`;
+
+    try {
+        const res = await fetch(`${API_BASE_RESEARCH}/news_digest/${encodeURIComponent(sym)}/sources`);
+        if (reqSeq !== _newsSourcesReqSeq) return;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        if (reqSeq !== _newsSourcesReqSeq) return;
+        const fetched = _newsDigestArticles({ articles: payload && payload.articles });
+        if (provEl) {
+            provEl.textContent = payload && payload.source === 'news_digest'
+                ? 'From this digest'
+                : (fetched.length ? 'Latest headlines' : '');
+        }
+        _renderNewsSourcesItems(
+            listEl,
+            statusEl,
+            fetched,
+            `No direct article links were returned for ${sym} right now. Use the research links below.`,
+        );
+    } catch (_) {
+        if (reqSeq !== _newsSourcesReqSeq) return;
+        if (provEl) provEl.textContent = '';
+        _renderNewsSourcesItems(
+            listEl,
+            statusEl,
+            [],
+            `Could not load live article links for ${sym}. Use the research links below.`,
+        );
+    }
+}
+window.openNewsSourcesModal = openNewsSourcesModal;
+window.closeNewsSourcesModal = closeNewsSourcesModal;
 
 // Optional figures: null and missing both mean "not known", never zero.
 function _scoutNum(val) {
@@ -1301,6 +1464,38 @@ async function launchColabJob(jobType, btnEl) {
     if (dColabNewsDigestBtn) dColabNewsDigestBtn.addEventListener('click', () => launchColabJob('news_digest', dColabNewsDigestBtn));
     const dUcNewsRefreshBtn = document.getElementById('universe-catalysts-refresh-btn');
     if (dUcNewsRefreshBtn) dUcNewsRefreshBtn.addEventListener('click', () => launchColabJob('news_digest', dUcNewsRefreshBtn));
+    const dUcList = document.getElementById('universe-catalysts-list');
+    if (dUcList) {
+        dUcList.addEventListener('click', (ev) => {
+            const srcBtn = ev.target && ev.target.closest ? ev.target.closest('.uc-sources-btn') : null;
+            if (srcBtn) {
+                openNewsSourcesModal(srcBtn.getAttribute('data-news-ticker'));
+            }
+        });
+    }
+    const dNewsDialog = document.getElementById('news-sources-dialog');
+    if (dNewsDialog) {
+        dNewsDialog.addEventListener('close', () => {
+            dNewsDialog.returnValue = '';
+        });
+        const dNewsCloseBtn = document.getElementById('news-sources-close-btn');
+        if (dNewsCloseBtn && typeof dNewsDialog.close !== 'function') {
+            dNewsCloseBtn.addEventListener('click', (ev) => {
+                ev.preventDefault();
+                closeNewsSourcesModal();
+            });
+        }
+        // Fallback for browsers without native <dialog closedby="any"> light-dismiss support.
+        if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+            const outside = (e) => {
+                const r = dNewsDialog.getBoundingClientRect();
+                return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+            };
+            let pressedOutside = false;
+            dNewsDialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+            dNewsDialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) closeNewsSourcesModal(); });
+        }
+    }
     if (dColabScoutRefreshBtn) dColabScoutRefreshBtn.addEventListener('click', () => fetchQuantScoutCandidates());
     const dScoutModalSectorSel = document.getElementById('scout-modal-sector-filter');
     const dScoutModalLimitSel = document.getElementById('scout-modal-limit-select');
@@ -1316,6 +1511,11 @@ async function launchColabJob(jobType, btnEl) {
     if (dScoutModalSearch) dScoutModalSearch.addEventListener('input', renderScoutRankingsModal);
     if (dScoutModalTbody) {
         dScoutModalTbody.addEventListener('click', (ev) => {
+            const srcBtn = ev.target && ev.target.closest ? ev.target.closest('.uc-sources-btn') : null;
+            if (srcBtn) {
+                openNewsSourcesModal(srcBtn.getAttribute('data-news-ticker'));
+                return;
+            }
             const addBtn = ev.target && ev.target.closest ? ev.target.closest('.colab-scout-promote-btn') : null;
             if (addBtn) {
                 promoteQuantScoutTicker(addBtn.getAttribute('data-scout-ticker'), addBtn);
@@ -1350,6 +1550,8 @@ window.ResearchDigest = Object.freeze({
     fetchNewsDigest,
     renderNewsDigestMeta,
     renderUniverseCatalysts,
+    openNewsSourcesModal,
+    closeNewsSourcesModal,
     fetchQuantScoutCandidates,
     renderScoutRankingsModal,
     openScoutRankingsModal,

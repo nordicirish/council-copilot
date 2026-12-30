@@ -14,11 +14,12 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 import threading
+import time
 import glob
 
 # `python python/web_server.py` puts only python/ on sys.path, but the database package imports
@@ -51,6 +52,10 @@ try:
         load_colab_artifact,
     )
     from colab_jobs import ColabJobConflictError, get_colab_job_manager
+    from colab_workers.news_digest_worker import (
+        _yf_headline_fetcher as _fetch_yf_news_headlines,
+        build_ticker_articles as _build_news_digest_articles,
+    )
     from vanna_scheduler import auto_refresh_enabled, get_vanna_scheduler
 except ImportError:
     from python.chat_payload_parser import (
@@ -70,6 +75,10 @@ except ImportError:
         load_colab_artifact,
     )
     from python.colab_jobs import ColabJobConflictError, get_colab_job_manager
+    from python.colab_workers.news_digest_worker import (
+        _yf_headline_fetcher as _fetch_yf_news_headlines,
+        build_ticker_articles as _build_news_digest_articles,
+    )
     from python.vanna_scheduler import auto_refresh_enabled, get_vanna_scheduler
 # cloud_sync removed — GDrive Decoupling Guardrail (ANTIGRAVITY v11.03)
 
@@ -4690,6 +4699,53 @@ def get_colab_mcp_job_endpoint(job_id: str):
     if record is None:
         return JSONResponse({"status": "error", "detail": f"Unknown Colab job_id: {job_id}"}, status_code=404)
     return record
+
+
+_NEWS_SOURCE_TICKER_RE = re.compile(r"^[A-Z0-9.\-]{1,10}$")
+_NEWS_SOURCES_CACHE_TTL_SEC = 600.0
+_NEWS_SOURCES_CACHE_MAX = 200
+_NEWS_SOURCES_CACHE_LOCK = threading.Lock()
+_NEWS_SOURCES_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+
+
+def _fetch_live_ticker_news_sources(sym: str) -> Optional[List[Dict[str, Any]]]:
+    """Read-only fallback headline link lookup when a cached news_digest entry predates saved links."""
+    try:
+        items = _fetch_yf_news_headlines(sym) or []
+    except Exception:
+        return None
+    return _build_news_digest_articles(items, limit=6)
+
+
+@app.get("/api/news_digest/{ticker}/sources")
+async def get_news_digest_ticker_sources_endpoint(ticker: str):
+    """Returns source article links for a news summary (cached digest first, live headlines fallback)."""
+    sym = str(ticker or "").strip().upper()
+    if not _NEWS_SOURCE_TICKER_RE.match(sym):
+        return JSONResponse({"status": "error", "detail": f"Invalid ticker symbol: {ticker}"}, status_code=422)
+
+    data = load_colab_artifact("news_digest")
+    tickers = data.get("tickers") if isinstance(data, dict) else None
+    entry = tickers.get(sym) if isinstance(tickers, dict) else None
+    if isinstance(entry, dict) and isinstance(entry.get("articles"), list) and entry["articles"]:
+        return {"ticker": sym, "source": "news_digest", "articles": entry["articles"]}
+
+    now_mono = time.monotonic()
+    with _NEWS_SOURCES_CACHE_LOCK:
+        cached = _NEWS_SOURCES_CACHE.get(sym)
+        if cached is not None and (now_mono - cached[0]) < _NEWS_SOURCES_CACHE_TTL_SEC:
+            return {"ticker": sym, "source": "live_headlines", "articles": list(cached[1])}
+
+    articles = await asyncio.to_thread(_fetch_live_ticker_news_sources, sym)
+    if articles is None:
+        return {"ticker": sym, "source": "unavailable", "articles": []}
+
+    with _NEWS_SOURCES_CACHE_LOCK:
+        if len(_NEWS_SOURCES_CACHE) >= _NEWS_SOURCES_CACHE_MAX:
+            oldest_key = min(_NEWS_SOURCES_CACHE, key=lambda k: _NEWS_SOURCES_CACHE[k][0])
+            _NEWS_SOURCES_CACHE.pop(oldest_key, None)
+        _NEWS_SOURCES_CACHE[sym] = (time.monotonic(), list(articles))
+    return {"ticker": sym, "source": "live_headlines", "articles": articles}
 
 
 @app.get("/api/colab/artifacts/{artifact_type}")

@@ -293,12 +293,84 @@ class TestPipeline(unittest.TestCase):
         self.assertIsNone(ndw.parse_digest_reply("no json"))
 
     def test_yfinance_news_shapes(self):
-        legacy = ndw._parse_yf_news_item({"title": "Old shape", "providerPublishTime": 1795999999})
-        nested = ndw._parse_yf_news_item({"content": {"title": "New shape", "summary": "<b>s</b>", "pubDate": "2026-11-24T10:00:00Z"}})
+        legacy = ndw._parse_yf_news_item({
+            "title": "Old shape",
+            "providerPublishTime": 1795999999,
+            "link": "https://finance.yahoo.com/news/old-shape.html",
+            "publisher": "Reuters",
+        })
+        nested = ndw._parse_yf_news_item({
+            "content": {
+                "title": "New shape",
+                "summary": "<b>s</b>",
+                "pubDate": "2026-11-24T10:00:00Z",
+                "canonicalUrl": {"url": "https://finance.yahoo.com/news/new-shape.html"},
+                "provider": {"displayName": "Bloomberg"},
+            }
+        })
+        evil = ndw._parse_yf_news_item({
+            "title": "Bad link",
+            "link": "javascript:alert(1)",
+        })
         self.assertEqual(legacy["title"], "Old shape")
+        self.assertEqual(legacy["url"], "https://finance.yahoo.com/news/old-shape.html")
+        self.assertEqual(legacy["publisher"], "Reuters")
         self.assertIsNotNone(legacy["published"])
         self.assertEqual(nested["summary"], "s")
+        self.assertEqual(nested["url"], "https://finance.yahoo.com/news/new-shape.html")
+        self.assertEqual(nested["publisher"], "Bloomberg")
+        self.assertEqual(evil["url"], "")
         self.assertIsNone(ndw._parse_yf_news_item({"content": {"title": ""}}))
+
+    def test_pipeline_persists_article_and_sec_links(self):
+        dig = _FakeDigester()
+        fresh = NOW - timedelta(hours=2)
+
+        def fetch(sym):
+            return [
+                {
+                    "title": f"{sym} beats expectations",
+                    "summary": "",
+                    "published": fresh,
+                    "url": f"https://finance.yahoo.com/news/{sym.lower()}-1.html",
+                    "publisher": "Reuters",
+                },
+                {
+                    "title": f"{sym} duplicate url ignored",
+                    "summary": "",
+                    "published": fresh,
+                    "url": f"https://finance.yahoo.com/news/{sym.lower()}-1.html",
+                    "publisher": "Reuters",
+                },
+                {
+                    "title": f"{sym} bad scheme dropped",
+                    "summary": "",
+                    "published": fresh,
+                    "url": "javascript:alert(1)",
+                    "publisher": "Bad",
+                },
+            ]
+
+        def sec_fetch(sym):
+            if sym == "NVDA":
+                return {
+                    "text": "Revenue rose 40% year over year.",
+                    "url": "https://www.sec.gov/Archives/edgar/data/1045810/0001/ex99-1.htm",
+                    "title": "NVDA Form 8-K Earnings Release (Ex-99.1)",
+                    "publisher": "SEC EDGAR",
+                    "published_at_utc": "2026-11-24T00:00:00Z",
+                }
+            return None
+
+        out = _run(llm_digester=dig, headline_fetcher=fetch, sec_snippet_fetcher=sec_fetch)
+        validated = colab_calibration.validate_news_digest_artifact(out)
+        nvda_articles = validated["tickers"]["NVDA"]["articles"]
+        self.assertEqual(len(nvda_articles), 2)
+        self.assertEqual(nvda_articles[0]["publisher"], "SEC EDGAR")
+        self.assertIn("sec.gov/Archives/edgar", nvda_articles[0]["url"])
+        self.assertEqual(nvda_articles[1]["url"], "https://finance.yahoo.com/news/nvda-1.html")
+        self.assertEqual(nvda_articles[1]["publisher"], "Reuters")
+        self.assertEqual(nvda_articles[1]["published_at_utc"], "2026-11-24T13:00:00Z")
 
 
 class TestValidator(unittest.TestCase):
@@ -335,6 +407,39 @@ class TestValidator(unittest.TestCase):
         self._assert_rejects(lambda a: a["tickers"]["NVDA"].pop("headline_count"))
         self._assert_rejects(lambda a: a["tickers"]["NVDA"].update(headline_count=True))
         self._assert_rejects(lambda a: a.update(schema_version="1.0"))
+
+    def test_validates_and_rejects_bad_articles(self):
+        art = _valid_artifact()
+        art["tickers"]["NVDA"]["articles"] = [
+            {
+                "title": "NVIDIA beats estimates",
+                "url": "https://finance.yahoo.com/news/nvda.html",
+                "publisher": "Reuters",
+                "published_at_utc": "2026-11-24T14:00:00Z",
+            },
+            {
+                "title": "NVIDIA beats estimates duplicate URL",
+                "url": "https://finance.yahoo.com/news/nvda.html",
+            },
+        ]
+        out = colab_calibration.validate_news_digest_artifact(art)
+        self.assertEqual(len(out["tickers"]["NVDA"]["articles"]), 1)
+
+        self._assert_rejects(lambda a: a["tickers"]["NVDA"].update(
+            articles=[{"title": "Bad", "url": "javascript:alert(1)"}]
+        ))
+        self._assert_rejects(lambda a: a["tickers"]["NVDA"].update(
+            articles=[{"title": "Bad", "url": "data:text/html,hi"}]
+        ))
+        self._assert_rejects(lambda a: a["tickers"]["NVDA"].update(
+            articles=[{"title": "Bad", "url": "https://example.com/a", "extra": 1}]
+        ))
+        self._assert_rejects(lambda a: a["tickers"]["NVDA"].update(
+            articles=[{"title": "Bad", "url": "https://example.com/a", "published_at_utc": "not-a-date"}]
+        ))
+        self._assert_rejects(lambda a: a["tickers"]["NVDA"].update(
+            articles=[{"title": f"A{i}", "url": f"https://example.com/{i}"} for i in range(9)]
+        ))
 
     def test_registry_and_import_roundtrip(self):
         self.assertEqual(colab_calibration.ARTIFACT_REGISTRY["news_digest"], ("colab_news_digest.json", 24.0))
@@ -518,6 +623,65 @@ class TestCouncilProjection(unittest.TestCase):
 
         after = _snap(self.path)
         self.assertEqual(before, after)
+
+
+class TestNewsSourcesEndpoint(unittest.TestCase):
+    def test_sources_endpoint_prefers_cached_digest_then_live_fallback(self):
+        import asyncio
+        import web_server
+
+        with web_server._NEWS_SOURCES_CACHE_LOCK:
+            web_server._NEWS_SOURCES_CACHE.clear()
+
+        cached_art = _valid_artifact()
+        cached_art["tickers"]["NVDA"]["articles"] = [
+            {
+                "title": "NVDA saved link",
+                "url": "https://finance.yahoo.com/news/nvda-saved.html",
+                "publisher": "Reuters",
+                "published_at_utc": "2026-11-24T14:00:00Z",
+            }
+        ]
+        live_calls = []
+
+        def fake_live(sym):
+            live_calls.append(sym)
+            return [
+                {
+                    "title": f"{sym} live story",
+                    "url": f"https://finance.yahoo.com/news/{sym.lower()}-live.html",
+                    "publisher": "Yahoo Finance",
+                    "published": NOW,
+                }
+            ]
+
+        with patch.object(web_server, "load_colab_artifact", return_value=cached_art), \
+                patch.object(web_server, "_fetch_yf_news_headlines", side_effect=fake_live):
+            saved_resp = asyncio.run(web_server.get_news_digest_ticker_sources_endpoint("nvda"))
+            self.assertEqual(saved_resp["source"], "news_digest")
+            self.assertEqual(saved_resp["articles"][0]["url"], "https://finance.yahoo.com/news/nvda-saved.html")
+            self.assertEqual(live_calls, [])
+
+            live_resp = asyncio.run(web_server.get_news_digest_ticker_sources_endpoint("T000"))
+            self.assertEqual(live_resp["source"], "live_headlines")
+            self.assertEqual(live_resp["articles"][0]["url"], "https://finance.yahoo.com/news/t000-live.html")
+            self.assertEqual(live_calls, ["T000"])
+
+            # Second call hits TTL cache instead of re-querying Yahoo Finance.
+            cached_live_resp = asyncio.run(web_server.get_news_digest_ticker_sources_endpoint("T000"))
+            self.assertEqual(cached_live_resp["source"], "live_headlines")
+            self.assertEqual(live_calls, ["T000"])
+
+            bad_resp = asyncio.run(web_server.get_news_digest_ticker_sources_endpoint("bad ticker!"))
+            self.assertEqual(bad_resp.status_code, 422)
+
+        with web_server._NEWS_SOURCES_CACHE_LOCK:
+            web_server._NEWS_SOURCES_CACHE.clear()
+        with patch.object(web_server, "load_colab_artifact", return_value=None), \
+                patch.object(web_server, "_fetch_yf_news_headlines", side_effect=OSError("offline")):
+            offline_resp = asyncio.run(web_server.get_news_digest_ticker_sources_endpoint("AMD"))
+            self.assertEqual(offline_resp["source"], "unavailable")
+            self.assertEqual(offline_resp["articles"], [])
 
 
 if __name__ == "__main__":

@@ -53,6 +53,10 @@ CATALYST_TYPES: Tuple[str, ...] = (
 EARNINGS_TONES: Tuple[str, ...] = ("bullish", "cautious", "bearish", "n/a")
 SUMMARY_MAX_CHARS = 160
 TOP_HEADLINE_MAX_CHARS = 200
+MAX_ARTICLES_PER_TICKER = 6
+MAX_STAGE_A_ARTICLES = 3
+ARTICLE_URL_MAX_CHARS = 500
+PUBLISHER_MAX_CHARS = 80
 
 DEFAULT_MAX_LLM_TICKERS = 50
 MAX_LLM_TICKERS_CAP = 80
@@ -74,6 +78,8 @@ _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _WS_RE = re.compile(r"\s+")
 _TAG_RE = re.compile(r"<[^>]+>")
 _TICKER_RE = re.compile(r"^[A-Z0-9.\-]{1,10}$")
+_HTTP_URL_RE = re.compile(r"^https?://[^\s\"'<>\x00-\x1f\x7f]+$", re.IGNORECASE)
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _EARNINGS_RE = re.compile(r"\b(earnings|results|quarter|q[1-4]\b|eps|revenue|conference call|beats?|miss(es)?)\b", re.IGNORECASE)
 _GUIDANCE_RE = re.compile(r"\b(guidance|outlook|forecast|raises|lowers|reaffirms)\b", re.IGNORECASE)
 _ANALYST_RE = re.compile(r"\b(upgrade[sd]?|downgrade[sd]?|price target|initiates? coverage|overweight|underweight|analyst)\b", re.IGNORECASE)
@@ -101,6 +107,15 @@ def _utc_iso(dt: Optional[datetime] = None) -> str:
 def clean_text(raw: Any, max_chars: int) -> str:
     text = _TAG_RE.sub(" ", str(raw or ""))
     return _WS_RE.sub(" ", _CTRL_RE.sub(" ", text)).strip()[:max_chars]
+
+
+def clean_http_url(raw: Any, max_chars: int = ARTICLE_URL_MAX_CHARS) -> str:
+    if not isinstance(raw, str):
+        return ""
+    url = raw.strip()
+    if not url or len(url) > max_chars or not _HTTP_URL_RE.match(url):
+        return ""
+    return url
 
 
 def _clamp(val: float, lo: float, hi: float) -> float:
@@ -197,6 +212,36 @@ def fetch_public_universe(max_tickers: int = DEFAULT_UNIVERSE_SIZE) -> List[str]
 # ─── Stage A: headlines + batched FinBERT ───────────────────────────────────────────────
 
 
+def _extract_yf_url(item: Dict[str, Any], content: Dict[str, Any]) -> str:
+    candidates: List[Any] = []
+    for key in ("canonicalUrl", "clickThroughUrl"):
+        val = content.get(key)
+        if isinstance(val, dict):
+            candidates.append(val.get("url"))
+        else:
+            candidates.append(val)
+    candidates.extend((content.get("link"), item.get("link"), content.get("url"), item.get("url")))
+    for raw in candidates:
+        cleaned = clean_http_url(raw)
+        if cleaned:
+            return cleaned
+    return ""
+
+
+def _extract_yf_publisher(item: Dict[str, Any], content: Dict[str, Any]) -> str:
+    provider = content.get("provider")
+    candidates: List[Any] = [
+        provider.get("displayName") if isinstance(provider, dict) else provider,
+        content.get("publisher"),
+        item.get("publisher"),
+    ]
+    for raw in candidates:
+        cleaned = clean_text(raw, PUBLISHER_MAX_CHARS)
+        if cleaned:
+            return cleaned
+    return ""
+
+
 def _parse_yf_news_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Handles both the legacy flat and the newer nested (`content`) yfinance news shapes."""
     if not isinstance(item, dict):
@@ -220,7 +265,56 @@ def _parse_yf_news_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "title": title,
         "summary": clean_text(content.get("summary") or content.get("description"), 400),
         "published": published,
+        "url": _extract_yf_url(item, content),
+        "publisher": _extract_yf_publisher(item, content),
     }
+
+
+def build_ticker_articles(
+    items: Sequence[Dict[str, Any]],
+    *,
+    sec_source: Optional[Dict[str, Any]] = None,
+    limit: int = MAX_ARTICLES_PER_TICKER,
+) -> List[Dict[str, Any]]:
+    """Builds a compact, deduplicated list of safe http(s) article links for a ticker."""
+    out: List[Dict[str, Any]] = []
+    seen_urls = set()
+
+    def _add(title_raw: Any, url_raw: Any, publisher_raw: Any = "", published_raw: Any = None) -> None:
+        if len(out) >= limit:
+            return
+        url = clean_http_url(url_raw)
+        title = clean_text(title_raw, TOP_HEADLINE_MAX_CHARS)
+        if not url or not title or url in seen_urls:
+            return
+        seen_urls.add(url)
+        rec: Dict[str, Any] = {"title": title, "url": url}
+        pub = clean_text(publisher_raw, PUBLISHER_MAX_CHARS)
+        if pub:
+            rec["publisher"] = pub
+        if isinstance(published_raw, datetime):
+            dt_utc = published_raw.astimezone(timezone.utc) if published_raw.tzinfo else published_raw.replace(tzinfo=timezone.utc)
+            rec["published_at_utc"] = _utc_iso(dt_utc)
+        elif isinstance(published_raw, str) and published_raw.strip():
+            try:
+                dt = datetime.fromisoformat(published_raw.strip().replace("Z", "+00:00"))
+                dt_utc = dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+                rec["published_at_utc"] = _utc_iso(dt_utc)
+            except ValueError:
+                pass
+        out.append(rec)
+
+    if isinstance(sec_source, dict):
+        _add(
+            sec_source.get("title"),
+            sec_source.get("url"),
+            sec_source.get("publisher") or "SEC EDGAR",
+            sec_source.get("published_at_utc"),
+        )
+    for h in items or []:
+        if isinstance(h, dict):
+            _add(h.get("title"), h.get("url"), h.get("publisher"), h.get("published"))
+    return out
 
 
 _NAME_SUFFIXES = frozenset(
@@ -458,7 +552,16 @@ def make_sec_snippet_fetcher(user_agent: str = DEFAULT_SEC_USER_AGENT, lookback_
             ex99 = next((f["name"] for f in listing if re.search(r"ex-?99", str(f.get("name", "")), re.I)), None)
             if not ex99:
                 return None
-            return clean_text(_get(f"{base}/{ex99}", as_json=False), 1600)
+            ex99_url = f"{base}/{ex99}"
+            date_str = str(date or "").strip()
+            pub_iso = f"{date_str}T00:00:00Z" if _ISO_DATE_RE.match(date_str) else None
+            return {
+                "text": clean_text(_get(ex99_url, as_json=False), 1600),
+                "url": ex99_url,
+                "title": f"{sym} Form 8-K Earnings Release (Ex-99.1)",
+                "publisher": "SEC EDGAR",
+                "published_at_utc": pub_iso,
+            }
         return None
 
     return fetch
@@ -669,6 +772,7 @@ def run_news_digest_job(
     stage_b = select_stage_b(stage_a, headlines, params["priority"], params["max_llm_tickers"])
 
     snippets: Dict[str, str] = {}
+    sec_sources: Dict[str, Dict[str, Any]] = {}
     if stage_b:
         sec_fetch = sec_snippet_fetcher
         if sec_fetch is None:
@@ -684,8 +788,14 @@ def run_news_digest_job(
                 snip = sec_fetch(sym)
             except Exception:
                 snip = None
-            if snip:
-                snippets[sym] = snip
+            if isinstance(snip, dict):
+                txt = clean_text(snip.get("text"), 1600)
+                if txt:
+                    snippets[sym] = txt
+                if clean_http_url(snip.get("url")):
+                    sec_sources[sym] = snip
+            elif snip:
+                snippets[sym] = str(snip)
 
     reviewed: Dict[str, Dict[str, Any]] = {}
     llm_note = ""
@@ -719,7 +829,8 @@ def run_news_digest_job(
     tickers_out: Dict[str, Dict[str, Any]] = {}
     for sym, a in stage_a.items():
         entry = dict(a)
-        if sym in stage_b:
+        in_stage_b = sym in stage_b
+        if in_stage_b:
             texts = [h["title"] for h in headlines.get(sym, [])] + ([snippets[sym]] if sym in snippets else [])
             if sym in reviewed:
                 entry.update(reviewed[sym])
@@ -732,6 +843,13 @@ def run_news_digest_job(
                     "earnings_call_tone": "n/a",
                     "llm_reviewed": False,
                 })
+        articles = build_ticker_articles(
+            headlines.get(sym, []),
+            sec_source=sec_sources.get(sym) if in_stage_b else None,
+            limit=MAX_ARTICLES_PER_TICKER if in_stage_b else MAX_STAGE_A_ARTICLES,
+        )
+        if articles:
+            entry["articles"] = articles
         tickers_out[sym] = entry
 
     llm_model = getattr(digester, "model_id", None) if digester is not None else None
