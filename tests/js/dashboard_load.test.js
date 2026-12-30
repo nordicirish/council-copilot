@@ -4775,8 +4775,15 @@ async function main() {
         const stylesCss = fsMod.readFileSync(pathMod.join(__dirname, '..', '..', 'static', 'styles.css'), 'utf8');
         const modernCss = fsMod.readFileSync(pathMod.join(__dirname, '..', '..', 'static', 'modern_ui.css'), 'utf8');
 
-        check('Stage 3 Contrast / F-06 / F-12 / F-19: higher box contrast tokens, mobile unstick Signal, @container reflow & full-width mobile model select', () => {
-            assert(stylesCss.includes('--panel-bg: #111824;') && stylesCss.includes('--surface-inset: #192233;') && stylesCss.includes('--panel-border: rgba(148, 163, 184, 0.24);'), 'higher box contrast tokens missing');
+        check('Stage 3 Contrast / F-06 / F-12 / F-19: Atmospheric Glass high-contrast tokens, mobile unstick Signal, @container reflow & full-width mobile model select', () => {
+            assert(
+                stylesCss.includes('--ag-surface: #0b1326;') &&
+                stylesCss.includes('--glass-bg:') &&
+                stylesCss.includes('--panel-border: var(--glass-border);') &&
+                stylesCss.includes('@media (prefers-contrast: more)') &&
+                stylesCss.includes('@media (forced-colors: active)'),
+                'Atmospheric Glass high-contrast & accessibility tokens missing'
+            );
             assert(stylesCss.includes('#data-table td.score-col') && stylesCss.includes('position: static;'), 'mobile unstick Signal rule missing');
             assert(stylesCss.includes('@container gem-shell (max-width: 1120px)'), 'docked-chat container query missing');
             assert(stylesCss.includes('text-align: left;'), 'left-aligned section header rule missing');

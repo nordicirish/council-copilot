@@ -1,43 +1,92 @@
 :root {
+    color-scheme: dark;
+    /* Modern Web Guidance: gradient interpolation fallback */
+    --in-oklab: ;
+    --in-oklch: ;
     /* Type scale (UX Stage 4 + Redesign): 4 steps, 12px floor. */
     --text-xs: 12px;
     --text-sm: 13px;
     --text-body: 15px;
-    --text-display: 20px;
+    --text-display: 21px;
     /* Overlay layers. Generic modals sit on top because they can be opened from chart/chat. */
     --z-drawer: 900;
     --z-chart: 1100;
     --z-chat: 1200;
     --z-modal: 1300;
-    --bg-color: #06090e;
-    --bg-secondary: #111824;
-    --panel-bg: #111824;
-    --panel-bg-solid: #111824;
-    --surface-inset: #192233;
-    --surface-hover: #212d42;
-    --panel-border: rgba(148, 163, 184, 0.24);
-    --panel-border-hover: rgba(148, 163, 184, 0.42);
-    --text-main: #f1f5f9;
-    --text-secondary: #cbd5e1;
-    --text-muted: #a6b4c8;
-    --accent: #38bdf8;
-    --accent-dim: rgba(56, 189, 248, 0.14);
-    --green: #34d399;
-    --green-dim: rgba(52, 211, 153, 0.14);
-    --red: #fb7185;
-    --red-dim: rgba(251, 113, 133, 0.14);
-    --yellow: #fbbf24;
-    --yellow-dim: rgba(251, 191, 36, 0.14);
-    --purple: #a78bfa;
-    --orange: #f59e0b;
+    /* Atmospheric Glass core tokens (docs/design/atmospheric-glass/DESIGN.md) */
+    --ag-surface: #0b1326;
+    --ag-surface-lowest: #060e20;
+    --ag-surface-low: #131b2e;
+    --ag-surface-container: #171f33;
+    --ag-surface-high: #222a3d;
+    --ag-surface-highest: #2d3449;
+    --ag-primary: #ffffff;
+    --ag-on-primary: #141b2e;
+    --ag-primary-hover: #e2e8f0;
+    --ag-secondary: #adc9eb;
+    --ag-tertiary-tint: #ffafd3;
+    --ag-aurora-blue: #1e3a8a;
+    --ag-aurora-purple: #7e22ce;
+    --ag-aurora-pink: #db2777;
+    /* Frosted glass elevation stack */
+    --glass-bg: rgba(19, 27, 46, 0.56);
+    --glass-bg-elevated: rgba(19, 27, 46, 0.80);
+    --glass-sticky-bg: rgba(14, 22, 42, 0.90);
+    --glass-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(255, 255, 255, 0.06) 100%);
+    --glass-sheen-elevated: linear-gradient(145deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0.08) 100%);
+    --glass-inset-bg: rgba(255, 255, 255, 0.055);
+    --glass-hover-bg: rgba(255, 255, 255, 0.105);
+    --glass-input-bg: rgba(11, 19, 38, 0.50);
+    --glass-border: rgba(255, 255, 255, 0.16);
+    --glass-border-strong: rgba(255, 255, 255, 0.26);
+    --glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 1px 0 0 rgba(255, 255, 255, 0.09);
+    --glass-shine-elevated: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 1px 0 0 rgba(255, 255, 255, 0.14);
+    --glass-blur: blur(20px) saturate(140%);
+    --glass-blur-elevated: blur(36px) saturate(155%);
+    /* Mapped dashboard semantic variables */
+    --bg-color: var(--ag-surface);
+    --bg-secondary: var(--ag-surface-low);
+    --panel-bg: var(--glass-bg);
+    --panel-bg-solid: var(--glass-sticky-bg);
+    --surface-inset: var(--glass-inset-bg);
+    --surface-hover: var(--glass-hover-bg);
+    --panel-border: var(--glass-border);
+    --panel-border-hover: var(--glass-border-strong);
+    --border-color: rgba(255, 255, 255, 0.15);
+    --text-main: #ffffff;
+    --text-primary: #ffffff;
+    --text-secondary: #dae2fd;
+    --text-muted: #b7c4dd;
+    --accent: #adc9eb;
+    --accent-bright: #d0e4ff;
+    --accent-dim: rgba(173, 201, 235, 0.16);
+    --green: #4ade80;
+    --green-dim: rgba(74, 222, 128, 0.15);
+    --red: #fda4af;
+    --red-dim: rgba(251, 113, 133, 0.16);
+    --yellow: #fcd34d;
+    --yellow-dim: rgba(251, 191, 36, 0.15);
+    --purple: #d8b4fe;
+    --orange: #fdba74;
+    --scrollbar-thumb: rgba(218, 226, 253, 0.28);
+    --scrollbar-track: transparent;
     --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
-    --radius-lg: 12px;
-    --radius-md: 8px;
-    --radius-sm: 6px;
-    --shadow-card: 0 3px 16px rgba(0, 0, 0, 0.36);
-    --shadow-glow: 0 0 24px rgba(56, 189, 248, 0.06);
+    --radius-xl: 24px;
+    --radius-lg: 16px;
+    --radius-md: 12px;
+    --radius-sm: 8px;
+    --shadow-card: 0 10px 34px rgba(3, 8, 22, 0.36);
+    --shadow-elevated: 0 24px 64px rgba(2, 6, 20, 0.58);
+    --shadow-glow: 0 0 28px rgba(173, 201, 235, 0.12);
     --transition: 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+    :root {
+        --in-oklab: in oklab;
+        --in-oklch: in oklch;
+    }
 }
 
 *, *::before, *::after {
@@ -59,35 +108,57 @@ body {
     line-height: 1.5;
 }
 
-/* Accessible High-Legibility Links on Dark Background */
+/* Accessible High-Legibility Links on Atmospheric Glass */
 a, a:link {
-    color: var(--accent, #58a6ff);
+    color: var(--accent-bright, #d0e4ff);
     text-decoration: underline;
-    text-decoration-color: rgba(88, 166, 255, 0.45);
+    text-decoration-color: rgba(208, 228, 255, 0.42);
     text-underline-offset: 3px;
     font-weight: 500;
-    transition: color 0.15s ease, text-decoration-color 0.15s ease, background 0.15s ease;
+    transition: color 0.15s ease, text-decoration-color 0.15s ease, background-color 0.15s ease;
 }
 
 a:visited {
-    color: #a5d6ff;
+    color: #c7d9f8;
 }
 
 a:hover, a:focus {
-    color: #79c0ff;
-    text-decoration-color: #79c0ff;
-    background: rgba(88, 166, 255, 0.12);
-    border-radius: 3px;
-    text-shadow: 0 0 8px rgba(88, 166, 255, 0.35);
+    color: #ffffff;
+    text-decoration-color: #ffffff;
+    background: rgba(255, 255, 255, 0.10);
+    border-radius: 4px;
+    text-shadow: 0 0 10px rgba(208, 228, 255, 0.35);
 }
 
 a:active {
-    color: #388bfd;
+    color: var(--accent);
 }
 
-/* Clean obsidian canvas */
+/* Level 1 Atmospheric Glass Canvas: multi-stop ambient aurora + micro-grain texture */
 body::before {
-    content: none;
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-color: var(--ag-surface);
+    background-image:
+        radial-gradient(ellipse 68% 58% at 10% -6%, rgba(30, 58, 138, 0.72) 0%, rgba(30, 58, 138, 0.18) 48%, transparent 74%),
+        radial-gradient(ellipse 56% 52% at 88% 8%, rgba(126, 34, 206, 0.46) 0%, rgba(126, 34, 206, 0.12) 46%, transparent 74%),
+        radial-gradient(ellipse 52% 48% at 76% 96%, rgba(219, 39, 119, 0.32) 0%, rgba(126, 34, 206, 0.12) 46%, transparent 72%),
+        radial-gradient(ellipse 60% 48% at 18% 86%, rgba(30, 64, 175, 0.40) 0%, transparent 68%),
+        linear-gradient(155deg var(--in-oklab), #0b1326 0%, #0e1730 48%, #091022 100%);
+}
+
+body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.032;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+    background-repeat: repeat;
 }
 
 /* ─── Layout Shell ─── */
@@ -96,10 +167,10 @@ body::before {
     z-index: 1;
     max-width: 1520px;
     margin: 0 auto;
-    padding: 12px 20px 28px;
+    padding: 16px 24px 32px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
     container-type: inline-size;
     container-name: gem-shell;
     transition: margin-right 0.2s cubic-bezier(0.22, 1, 0.36, 1), max-width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
@@ -112,13 +183,16 @@ body::before {
     }
 }
 
-/* ─── Opaque Layered Surface ─── */
+/* ─── Level 2 Frosted Glass Surface (Atmospheric Glass) ─── */
 .glass-panel {
-    background: var(--panel-bg);
+    background-color: var(--glass-bg);
+    background-image: var(--glass-sheen);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
     border: 1px solid var(--panel-border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-card);
-    transition: border-color var(--transition), box-shadow var(--transition);
+    box-shadow: var(--shadow-card), var(--glass-shine);
+    transition: border-color var(--transition), box-shadow var(--transition), background-color var(--transition);
 }
 
 .glass-panel:hover {
@@ -126,8 +200,9 @@ body::before {
 }
 
 header.glass-panel {
-    padding: 7px 16px 0;
+    padding: 10px 20px 0;
     border-radius: var(--radius-lg);
+    background-color: rgba(19, 27, 46, 0.64);
 }
 
 .mobile-only {
@@ -370,15 +445,18 @@ h1 {
 }
 
 .glow-btn.chat-launcher {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #06131f;
+    background: var(--ag-primary);
+    border-color: rgba(255, 255, 255, 0.9);
+    color: var(--ag-on-primary);
+    border-radius: 9999px;
+    box-shadow: 0 4px 16px rgba(255, 255, 255, 0.16);
 }
 
 .glow-btn.chat-launcher:hover {
-    background: #7dd3fc;
-    border-color: #7dd3fc;
-    color: #06131f;
+    background: var(--ag-primary-hover);
+    border-color: #ffffff;
+    color: var(--ag-on-primary);
+    box-shadow: 0 6px 22px rgba(255, 255, 255, 0.24);
 }
 
 .status-item .value.waiting {
@@ -1147,23 +1225,52 @@ textarea:focus {
     }
 }
 
-/* ─── Scrollbar ─── */
-::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+/* ─── Scrollbar (Standard CSS + WebKit fallback per Modern Web Guidance) ─── */
+html,
+body,
+.table-container,
+.scout-modal-table-wrap,
+.sector-rotation-table-wrap,
+.trades-scroll,
+.modal,
+.modern-chat-messages,
+.colab-scout-list,
+.metric-guide-popover {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-::-webkit-scrollbar-track {
-    background: transparent;
-}
+@supports not (scrollbar-color: auto) {
+    html,
+    body,
+    .table-container,
+    .scout-modal-table-wrap,
+    .sector-rotation-table-wrap,
+    .trades-scroll,
+    .modal,
+    .modern-chat-messages,
+    .colab-scout-list,
+    .metric-guide-popover {
+        scrollbar-width: auto;
+    }
 
-::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.08);
-    border-radius: 3px;
-}
+    ::-webkit-scrollbar {
+        width: 7px;
+        height: 7px;
+    }
 
-::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.14);
+    ::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 9999px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: rgba(218, 226, 253, 0.44);
+    }
 }
 
 /* ─── Manager Cards (Portfolio/Watchlist) ─── */
@@ -1445,9 +1552,9 @@ textarea:focus {
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.75);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: rgba(6, 14, 32, 0.68);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     display: none;
     align-items: center;
     justify-content: center;
@@ -1463,17 +1570,20 @@ textarea:focus {
 }
 
 .modal {
-    background: #0d1117;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 12px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.05);
-    padding: 22px 24px;
+    background-color: var(--glass-bg-elevated);
+    background-image: var(--glass-sheen-elevated);
+    backdrop-filter: var(--glass-blur-elevated);
+    -webkit-backdrop-filter: var(--glass-blur-elevated);
+    border: 1px solid var(--glass-border-strong);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-elevated), var(--glass-shine-elevated);
+    padding: 24px 26px;
     max-height: 90vh;
     overflow-y: auto;
     width: 650px;
     max-width: 95vw;
     margin: auto;
-    animation: modal-pop 0.2s ease-out;
+    animation: modal-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes modal-pop {
@@ -1530,13 +1640,13 @@ textarea:focus {
 
 #indices-input {
     width: 100%;
-    background: #030712;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 6px;
-    color: #f0f6fc;
+    background: var(--glass-input-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius-md);
+    color: var(--text-main);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
-    padding: 10px 12px;
+    padding: 10px 14px;
     margin-top: 4px;
     margin-bottom: 12px;
     outline: none;
@@ -1546,36 +1656,35 @@ textarea:focus {
 }
 
 #indices-input:focus {
-    border-color: #38bdf8;
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+    border-color: var(--accent-bright);
+    box-shadow: 0 0 0 3px rgba(173, 201, 235, 0.2);
 }
 
 #update-indices-btn {
     width: 100%;
-    padding: 10px 16px;
-    background: rgba(56, 189, 248, 0.14);
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    color: #38bdf8;
+    padding: 10px 18px;
+    background: var(--ag-primary);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    color: var(--ag-on-primary);
     font-weight: 700;
-    letter-spacing: 0.8px;
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    border-radius: 6px;
+    letter-spacing: 0.02em;
+    font-size: var(--text-sm);
+    border-radius: 9999px;
     cursor: pointer;
-    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, opacity 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     display: block;
     margin-bottom: 16px;
 }
 
 #update-indices-btn:hover {
-    background: rgba(56, 189, 248, 0.25);
-    border-color: #38bdf8;
-    color: #ffffff;
-    box-shadow: 0 0 16px rgba(56, 189, 248, 0.3);
+    background: var(--ag-primary-hover);
+    border-color: #ffffff;
+    color: var(--ag-on-primary);
+    box-shadow: 0 6px 20px rgba(255, 255, 255, 0.2);
 }
 
 .modal-section-title {
-    color: #e6edf3;
+    color: var(--text-secondary);
     font-size: var(--text-sm);
     font-weight: 600;
     margin-bottom: 12px;
@@ -1588,18 +1697,19 @@ textarea:focus {
 }
 
 .index-card {
-    background: #090e17;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 8px;
+    background: var(--glass-inset-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius-md);
     padding: 12px 14px;
     display: flex;
     flex-direction: column;
     gap: 3px;
-    transition: border-color 0.2s ease;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .index-card:hover {
-    border-color: rgba(56, 189, 248, 0.3);
+    border-color: var(--panel-border-hover);
+    background: var(--glass-hover-bg);
 }
 
 .index-card .index-name {
@@ -1818,18 +1928,21 @@ textarea:focus {
     width: 760px;
     max-width: 96vw;
     max-height: 92vh;
-    background: var(--panel-bg-solid);
-    border: 1px solid rgba(255,255,255,0.12);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 24px 80px rgba(0,0,0,0.7), 0 0 60px rgba(41,98,255,0.06);
+    background-color: var(--glass-bg-elevated);
+    background-image: var(--glass-sheen-elevated);
+    backdrop-filter: var(--glass-blur-elevated);
+    -webkit-backdrop-filter: var(--glass-blur-elevated);
+    border: 1px solid var(--glass-border-strong);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-elevated), var(--glass-shine-elevated);
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    animation: chart-modal-in 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation: chart-modal-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes chart-modal-in {
-    from { transform: scale(0.94) translateY(12px); opacity: 0; }
+    from { transform: scale(0.96) translateY(10px); opacity: 0; }
     to   { transform: scale(1)    translateY(0);    opacity: 1; }
 }
 
@@ -1837,9 +1950,9 @@ textarea:focus {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 18px;
-    border-bottom: 1px solid rgba(255,255,255,0.08);
-    background: #171d2a;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--panel-border);
+    background: rgba(255, 255, 255, 0.04);
     flex-shrink: 0;
 }
 
@@ -2188,12 +2301,12 @@ tr.chart-clickable:hover {
 .alert-quick-add select,
 .sentinel-config-row select,
 .sidebar-card select {
-    background-color: #0d1117;
+    background-color: var(--glass-input-bg);
     border: 1px solid var(--panel-border);
-    color: #e6edf3;
+    color: var(--text-main);
     color-scheme: dark;
-    border-radius: 4px;
-    padding: 4px 6px;
+    border-radius: var(--radius-sm);
+    padding: 5px 8px;
     font-size: var(--text-xs);
     box-sizing: border-box;
     min-width: 0;
@@ -2202,8 +2315,8 @@ tr.chart-clickable:hover {
 .sidebar-card select option,
 .alert-quick-add select option,
 .sentinel-config-row select option {
-    background-color: #0d1117;
-    color: #e6edf3;
+    background-color: var(--ag-surface-low);
+    color: var(--text-main);
 }
 
 .alert-action-btn {
@@ -3031,7 +3144,9 @@ td.num-col {
     position: sticky;
     top: 0;
     z-index: 30;
-    background: #0d1117;
+    background: var(--glass-sticky-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
 }
 
 #data-table thead th:first-child,
@@ -3047,7 +3162,7 @@ td.num-col {
 
 #data-table thead th.sortable-th:hover {
     color: #ffffff;
-    background: #141b24;
+    background: rgba(34, 42, 61, 0.94);
 }
 
 .sort-indicator {
@@ -3299,15 +3414,16 @@ td.num-col {
     position: sticky;
     top: 0;
     z-index: 2;
-    background: #131922;
+    background: var(--glass-sticky-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     color: var(--text-muted);
-    font-weight: 700;
-    text-transform: uppercase;
+    font-weight: 600;
     font-size: var(--text-xs);
-    letter-spacing: 0.4px;
-    padding: 8px 7px;
+    letter-spacing: 0.02em;
+    padding: 9px 8px;
     text-align: left;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 1px solid var(--panel-border);
     white-space: normal;
 }
 
@@ -4907,7 +5023,7 @@ td.trade-pnl-cell {
     position: sticky;
     top: 0;
     z-index: 1;
-    background: #0d1117;
+    background: var(--glass-sticky-bg);
 }
 .trade-group-toggle {
     display: inline-flex;
@@ -6717,4 +6833,506 @@ text.rrg-improving, .rrg-series.rrg-improving .rrg-head, .rrg-series.rrg-improvi
 .colab-state-pill.is-failed {
     color: var(--red);
     background: var(--red-dim);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ATMOSPHERIC GLASS REFINEMENT LAYER (docs/design/atmospheric-glass/DESIGN.md)
+   Calibrated frosted crystalline lenses, luminous typography, and soft depth
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Header & brand luminous presence */
+.brand h1 {
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: #ffffff;
+    text-shadow: 0 2px 12px rgba(6, 14, 32, 0.42);
+}
+
+.workspace-nav-wrap {
+    margin: 0 -20px;
+    padding: 4px 20px 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.workspace-nav {
+    gap: 6px;
+    padding: 4px 0;
+}
+
+.workspace-tab {
+    padding: 6px 15px;
+    border-radius: 9999px;
+    color: var(--text-secondary);
+    font-weight: 500;
+    border: 1px solid transparent;
+}
+
+.workspace-tab:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+.workspace-tab.active {
+    color: #ffffff;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 14px rgba(3, 8, 22, 0.24);
+}
+
+.workspace-nav-actions {
+    gap: 8px;
+}
+
+.workspace-nav-actions .header-action-btn {
+    height: 32px;
+    padding: 0 14px !important;
+    border-radius: 9999px;
+}
+
+.header-action-btn.outline,
+.glow-btn.outline {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.header-action-btn.outline:hover,
+.glow-btn.outline:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.32);
+    color: #ffffff;
+}
+
+.glow-btn {
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.glow-btn:hover {
+    background: var(--ag-primary);
+    border-color: var(--ag-primary);
+    color: var(--ag-on-primary);
+}
+
+/* Top Alert Bar & Status Banners as luminous tinted glass */
+.top-alert-bar,
+.top-alert-bar.has-alerts {
+    background-color: rgba(23, 18, 38, 0.62);
+    background-image: linear-gradient(135deg, rgba(251, 113, 133, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid rgba(251, 113, 133, 0.28);
+    border-left: 3px solid var(--red);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    padding: 5px 14px;
+}
+
+.colab-progress-banner {
+    background-color: rgba(19, 27, 46, 0.60);
+    background-image: var(--glass-sheen);
+    border-color: rgba(173, 201, 235, 0.26);
+    border-radius: var(--radius-lg);
+    padding: 12px 18px;
+}
+
+.colab-progress-banner.is-failed {
+    background-color: rgba(34, 18, 34, 0.64);
+    background-image: linear-gradient(135deg, rgba(251, 113, 133, 0.13) 0%, rgba(255, 255, 255, 0.03) 100%);
+    border-color: rgba(251, 113, 133, 0.34);
+}
+
+.daily-review-banner {
+    background-color: rgba(16, 32, 38, 0.60);
+    background-image: linear-gradient(135deg, rgba(74, 222, 128, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%);
+    border-color: rgba(74, 222, 128, 0.32);
+    border-radius: var(--radius-lg);
+    padding: 11px 18px;
+}
+
+.colab-banner-btn {
+    border-radius: 9999px;
+    padding: 4px 12px;
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.colab-banner-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.36);
+}
+
+@media (max-width: 768px) {
+    .colab-progress-top {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .colab-banner-actions {
+        flex-wrap: wrap;
+        margin-left: auto;
+    }
+}
+
+/* Macro HUD & Portfolio Command Strip */
+.macro-hud {
+    gap: 10px;
+}
+
+.macro-card {
+    border-radius: var(--radius-md);
+    padding: 10px 14px;
+    gap: 5px;
+}
+
+.macro-val,
+.portfolio-kpi-main {
+    color: #ffffff;
+    text-shadow: 0 2px 10px rgba(6, 14, 32, 0.35);
+}
+
+.portfolio-kpi-strip {
+    padding: 16px 22px;
+}
+
+.portfolio-kpi-main {
+    font-size: 20px;
+    letter-spacing: -0.025em;
+}
+
+.portfolio-command-strip {
+    border-radius: var(--radius-md);
+    padding: 10px 16px;
+}
+
+/* Market Table & Toolbar: Crystalline Glass + Clean Scroll Occlusion */
+.table-container {
+    background-color: var(--glass-bg);
+    background-image: var(--glass-sheen);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border-radius: var(--radius-lg);
+}
+
+.table-toolbar {
+    background: rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 12px 16px;
+}
+
+.table-search-input {
+    background: var(--glass-input-bg);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 9999px;
+    padding: 6px 28px 6px 14px;
+    color: #ffffff;
+}
+
+.table-search-input::placeholder {
+    color: var(--text-muted);
+}
+
+.table-search-input:focus {
+    border-color: var(--accent-bright);
+    background: rgba(11, 19, 38, 0.72);
+    box-shadow: 0 0 0 3px rgba(173, 201, 235, 0.18);
+}
+
+.table-filter-pills,
+.table-view-toggle,
+.sidebar-tabs {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 9999px;
+    padding: 3px;
+    gap: 3px;
+}
+
+.table-filter-pill,
+.table-view-btn,
+.sidebar-tab-btn {
+    border-radius: 9999px;
+    color: var(--text-secondary);
+}
+
+.table-filter-pill.active,
+.table-view-btn.active,
+.sidebar-tab-btn.active {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.table-density-btn {
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: var(--text-secondary);
+    padding: 5px 12px;
+}
+
+.table-density-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+}
+
+.table-density-btn.active {
+    background: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.30);
+    color: #ffffff;
+}
+
+.table-container .table-section-header td,
+.table-container .table-sub-header td,
+.table-section-header.portfolio-header td,
+.table-section-header.watchlist-header td {
+    background: rgba(255, 255, 255, 0.05) !important;
+    color: var(--text-secondary) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+
+td {
+    border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+tbody tr:hover td,
+.positions-table tbody tr:hover td,
+.sector-rotation-table tbody tr:hover td {
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+tr.chart-clickable:hover {
+    background: rgba(173, 201, 235, 0.08) !important;
+}
+
+/* Sticky column backdrop matches elevated dark frost so scrolled values never bleed through */
+.table-container th:first-child,
+.table-container td:first-child {
+    background: var(--glass-sticky-bg) !important;
+    border-right: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 6px 0 14px rgba(3, 8, 22, 0.34);
+}
+
+.table-container th.score-col,
+.table-container td.score-col {
+    background: var(--glass-sticky-bg) !important;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: -6px 0 14px rgba(3, 8, 22, 0.34);
+}
+
+/* Keep Target column unobstructed in Simple view on 1440px+ desktop & when AI Council is docked */
+@media (min-width: 769px) {
+    #main-data-table-container.view-simple #data-table th,
+    #main-data-table-container.view-simple #data-table td {
+        padding-left: 6px;
+        padding-right: 6px;
+    }
+}
+
+@container gem-shell (min-width: 1340px) {
+    .today-body:has(#main-data-table-container.view-simple) {
+        grid-template-columns: minmax(0, 1fr) 316px;
+    }
+}
+
+@container gem-shell (max-width: 1120px) {
+    #data-table th.score-col,
+    #data-table td.score-col {
+        position: static;
+        right: auto;
+        border-left: none;
+        box-shadow: none;
+    }
+}
+
+/* Today's Brief & Workspace Cards */
+.action-brief-card {
+    border-radius: var(--radius-lg);
+}
+
+.action-brief-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.action-brief-item {
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.brief-action-btn {
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+    padding: 4px 12px;
+}
+
+.brief-action-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.34);
+    color: #ffffff;
+}
+
+/* Nested cards inside Research, Opportunities, Portfolio, Alerts: soft frost without heavy cages */
+.colab-card,
+.colab-detail-card,
+.exec-ticket-section,
+.watch-tag,
+.quant-bt-dist,
+.rot-kpi-card,
+.regime-compare-card,
+.colab-hmm-bar-item,
+.holdings-editor-panel,
+.colab-schedule-bar,
+.colab-run-controls,
+.scout-modal-controls,
+.scout-modal-table-wrap,
+.sector-rotation-table-wrap {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius-md);
+}
+
+.colab-detail-card,
+.colab-card,
+.rot-kpi-card {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.colab-tail-risk-card {
+    background-color: rgba(255, 255, 255, 0.045);
+    background-image: linear-gradient(145deg, rgba(251, 113, 133, 0.09) 0%, rgba(255, 255, 255, 0.025) 65%);
+    border-color: rgba(251, 113, 133, 0.30);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.colab-tail-risk-kpi {
+    background: rgba(255, 255, 255, 0.045);
+    border-color: rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+}
+
+.sector-rotation-table thead {
+    background: var(--glass-sticky-bg);
+}
+
+.scout-modal-ctrl select,
+.scout-modal-search,
+.alert-quick-add input,
+.alert-quick-add select,
+.sentinel-config-row select,
+.sidebar-card select,
+#nordea-level,
+.manager-table input,
+textarea,
+.gem-dialog-input {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+.scout-modal-ctrl select:focus,
+.scout-modal-search:focus,
+.alert-quick-add input:focus,
+.alert-quick-add select:focus,
+#nordea-level:focus {
+    background: rgba(255, 255, 255, 0.11);
+    border-color: var(--accent-bright);
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(173, 201, 235, 0.18);
+}
+
+.scout-modal-ctrl select option,
+#nordea-level option {
+    background-color: var(--ag-surface-low);
+    color: #ffffff;
+}
+
+/* Level 3 Floating Popovers: high-density dark frost prevents text bleed-through inside header backdrop root */
+.app-settings-popover,
+.metric-guide-popover {
+    background-color: rgba(11, 19, 38, 0.96);
+    background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(126, 34, 206, 0.08) 100%);
+    backdrop-filter: var(--glass-blur-elevated);
+    -webkit-backdrop-filter: var(--glass-blur-elevated);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 24px 64px rgba(2, 6, 20, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* Status & Regime Pills: crystalline translucent fills */
+.regime-pill,
+.macro-cal-pill {
+    border-radius: 9999px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+.alert-rule-row,
+.colab-scout-row {
+    background: rgba(255, 255, 255, 0.055);
+    border-color: rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius-md);
+    padding: 8px 10px;
+    gap: 8px;
+}
+
+.alert-rule-btn,
+.alert-action-btn {
+    border-radius: 9999px;
+}
+
+.alerts-view-list .alert-item {
+    border-radius: var(--radius-md);
+}
+
+/* High Contrast & Forced Colors Mode Support (Modern Web Guidance) */
+@media (prefers-contrast: more) {
+    :root {
+        --glass-bg: rgba(13, 21, 38, 0.88);
+        --glass-bg-elevated: rgba(13, 21, 38, 0.96);
+        --panel-border: rgba(255, 255, 255, 0.34);
+        --panel-border-hover: rgba(255, 255, 255, 0.56);
+        --text-muted: #dae2fd;
+    }
+}
+
+@media (forced-colors: active) {
+    body::before,
+    body::after {
+        display: none;
+    }
+    .glass-panel,
+    .modal,
+    .chart-modal,
+    .app-settings-popover,
+    .metric-guide-popover,
+    .top-alert-bar {
+        background: Canvas;
+        color: CanvasText;
+        border: 1px solid ButtonBorder;
+        backdrop-filter: none;
+        box-shadow: none;
+    }
+    .workspace-tab.active,
+    .glow-btn.chat-launcher {
+        background: Highlight;
+        color: HighlightText;
+        border-color: Highlight;
+    }
 }
