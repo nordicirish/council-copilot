@@ -53,9 +53,10 @@ const BROWSER_CANDIDATES = {
     linux: ['/usr/bin/microsoft-edge', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'],
 };
 
-const VIEWS = ['council', 'today', 'metric-guide', 'pro', 'portfolio', 'ticket', 'alerts', 'opportunities', 'research'];
+const VIEWS = ['council', 'today', 'news-sources', 'metric-guide', 'pro', 'portfolio', 'ticket', 'alerts', 'opportunities', 'research'];
 const GUIDE_SHOTS = [
     { file: 'ui-today.png', view: 'today', height: 1180 },
+    { file: 'ui-news-sources.png', view: 'news-sources' },
     { file: 'ui-metric-guide.png', view: 'metric-guide' },
     { file: 'ui-table-pro.png', view: 'pro' },
     { file: 'ui-portfolio.png', view: 'portfolio', height: 1500 },
@@ -95,16 +96,27 @@ function findBrowser() {
 
 // ── Demo data (made up; never real holdings) ─────────────────────────────────────────────
 function buildDemoApi() {
-    const news = (summary, score, catalyst, tone = 'n/a') => ({
-        finbert_sentiment: score, headline_count: 3, top_headline: summary, one_line_summary: summary,
+    const news = (summary, score, catalyst, tone = 'n/a', articles = []) => ({
+        finbert_sentiment: score, headline_count: Math.max(3, articles.length), top_headline: summary, one_line_summary: summary,
         sentiment_score: score, catalyst_type: catalyst, earnings_call_tone: tone, llm_reviewed: true,
+        ...(articles.length ? { articles } : {}),
     });
     const newsSummaries = {
-        NVDA: news('Sample: quarterly results beat estimates.', 0.7, 'earnings', 'bullish'),
-        MSFT: news('Sample: a new cloud contract was announced.', 0.4, 'product_contract'),
-        CAT: news('Sample: an analyst raised the price target.', 0.6, 'analyst'),
+        NVDA: news('Sample: quarterly results beat estimates.', 0.7, 'earnings', 'bullish', [
+            { title: 'NVDA Form 8-K Earnings Release (Ex-99.1)', url: 'https://www.sec.gov/edgar/browse/?CIK=NVDA', publisher: 'SEC EDGAR', published_at_utc: '2026-12-08T21:05:00Z' },
+            { title: 'Sample: data-center revenue tops expectations on strong demand', url: 'https://finance.yahoo.com/quote/NVDA/news/', publisher: 'Reuters', published_at_utc: '2026-12-08T21:30:00Z' },
+            { title: 'Sample: analysts lift full-year outlook after quarterly beat', url: 'https://news.google.com/search?q=NVDA+stock', publisher: 'MarketWatch', published_at_utc: '2026-12-08T22:10:00Z' },
+        ]),
+        MSFT: news('Sample: a new cloud contract was announced.', 0.4, 'product_contract', 'n/a', [
+            { title: 'Sample: multi-year enterprise cloud agreement signed', url: 'https://finance.yahoo.com/quote/MSFT/news/', publisher: 'Bloomberg', published_at_utc: '2026-12-08T18:40:00Z' },
+        ]),
+        CAT: news('Sample: an analyst raised the price target.', 0.6, 'analyst', 'n/a', [
+            { title: 'Sample: industrial demand drives target increase', url: 'https://finance.yahoo.com/quote/CAT/news/', publisher: 'Barron\'s', published_at_utc: '2026-12-08T16:20:00Z' },
+        ]),
         KO: news('Sample: full-year guidance was left unchanged.', 0.1, 'guidance'),
-        UPS: news('Sample: guidance was cut on weaker volumes.', -0.5, 'guidance', 'cautious'),
+        UPS: news('Sample: guidance was cut on weaker volumes.', -0.5, 'guidance', 'cautious', [
+            { title: 'Sample: parcel volume softness weighs on full-year outlook', url: 'https://finance.yahoo.com/quote/UPS/news/', publisher: 'Reuters', published_at_utc: '2026-12-08T14:15:00Z' },
+        ]),
         HD: news('Sample: mixed views on housing demand.', 0.0, 'macro_sector'),
     };
     const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
@@ -474,6 +486,7 @@ async function connectCdp() {
 function prepareExpression(view) {
     const body = {
         today: `window.setWorkspaceView('today');`,
+        'news-sources': `window.setWorkspaceView('today'); await window.openNewsSourcesModal('NVDA');`,
         'metric-guide': `window.setWorkspaceView('today'); document.getElementById('metric-guide-btn').click();`,
         pro: `window.setWorkspaceView('today'); document.getElementById('table-view-pro-btn').click();`,
         portfolio: `window.setWorkspaceView('portfolio');`,

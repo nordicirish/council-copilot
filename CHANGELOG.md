@@ -8,6 +8,15 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### UI Readability & Atmospheric Glass Redesign Documentation (`static/styles.css`, `static/modern_ui.css`, `docs/images/`, `README.md`, `docs/USER_GUIDE.md`, `scripts/capture_demo_screenshot.js`)
+- Elevated text contrast across all workspace views, modals, overlays, and mobile (`390×844`) to WCAG AA+ (`0` contrast failures and `0` sub-12px elements across 4,492 checked text nodes via Playwright audit): defined `--text-dim`, fixed the white-on-pastel Alerts nav badge, removed opacity dimming on header status text and grouped news rows, lifted low-contrast semantic pills and Research risk figures, and strengthened input placeholders and `@media (prefers-contrast: more)`.
+- Regenerated all 11 demo-data screenshots in `docs/images/` (including the new `ui-news-sources.png` modal capture) via `node scripts/capture_demo_screenshot.js --guide` to reflect the Atmospheric Glass redesign, News Summary Sources modal, and high-contrast typography.
+
+### Feature: News Summary Source Links Modal & Digest Article URLs (`python/colab_workers/news_digest_worker.py`, `python/colab_calibration.py`, `python/web_server.py`, `static/research_digest.js`, `static/index.html`, `static/styles.css`)
+- The Cloud News & Earnings Digest now extracts and validates `http(s)` article URLs, publishers, UTC timestamps, and SEC EDGAR 8-K Ex-99.1 earnings-release links (`articles`) with fail-closed validation.
+- Added read-only `GET /api/news_digest/{ticker}/sources` (returns saved digest links first, falling back to a 10-minute TTL-cached Yahoo Finance headline lookup for older cached digests).
+- Added a **Sources ↗** button on every News Summaries row and Stock Finder digest line opening a native `<dialog>` modal with the source links plus direct Yahoo Finance News, SEC Filings (8-K), Google News, and Quant Terminal chart links.
+
 ### Fixes from an independent review of the Council's data
 - **Prompt size:** the sections added for the Council could push a new chat past the 175 KB limit. News summaries, alert lists and Fibonacci levels are now shorter. If a chat is still too long, peak timing, trade lessons, 1-minute structure, trades, alerts and buy-back checks are left out, in that order, before the news. A test builds a full-size prompt.
 - **Missing volume:** a stock with no volume history was sent as relative volume 1.0 ("normal"). It is now left out, so it can't pass the low-volume check on an invented reading.

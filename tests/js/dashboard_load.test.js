@@ -4979,6 +4979,13 @@ async function main() {
             assert(tagRowEl.textContent.includes('V+') && tagRowEl.textContent.includes('Colab $M'), `unexpected tag row: ${tagRowEl.textContent}`);
             assert(stylesCss.includes('#main-data-table-container:not(.view-simple) #data-table td.score-col'), 'Pro mode non-sticky Signal rule missing');
         });
+        check('UI Readability & WCAG AA contrast invariants: defined --text-dim, crisp alert badge, >=12px alert-more-link, no opacity-dimmed status/grouped rows', () => {
+            assert(/--text-dim:\s*#[0-9a-f]{6}/i.test(stylesCss), 'styles.css must define --text-dim in :root');
+            assert(!/\.nav-badge\.nav-badge-alert\s*\{[^}]*background:\s*var\(--red\)/i.test(stylesCss), 'nav-badge-alert must not put white text on pastel var(--red)');
+            assert(/\.alert-more-link\s*\{[^}]*var\(--text-xs\)/i.test(stylesCss), 'alert-more-link must enforce 12px floor via var(--text-xs)');
+            assert(!/@keyframes\s+blink-waiting\s*\{[^}]*opacity:\s*0\.4/i.test(stylesCss), 'blink-waiting must not dim status text to 0.4 opacity');
+            assert(!/\.news-hit-row\.is-grouped\s*\{\s*opacity:\s*0\.75/i.test(stylesCss), 'news-hit-row.is-grouped must not dim grouped rows below AA contrast');
+        });
     })();
 
     window.close();

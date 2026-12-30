@@ -460,8 +460,8 @@
     outline: none;
 }
 .modern-input-area textarea::placeholder {
-    color: var(--text-muted, #94a3b8);
-    opacity: 0.78;
+    color: var(--text-dim, #b4c3de);
+    opacity: 1;
 }
 .modern-input-footer {
     display: flex;
@@ -538,7 +538,7 @@
 .modern-send-btn:active {
     transform: translateY(1px);
 }
-.thinking-msg { font-style: italic; color: var(--accent-blue) !important; animation: pulse 1.5s infinite; } @keyframes pulse { 0% { opacity: 0.4; } 50% { opacity: 1; } 100% { opacity: 0.4; } }
+.thinking-msg { font-style: italic; color: var(--accent-bright, #d0e4ff) !important; animation: pulse 2s infinite; } @keyframes pulse { 0% { opacity: 0.85; } 50% { opacity: 1; } 100% { opacity: 0.85; } }
 
 /* Owner-approved portfolio proposals */
 .proposal-card {
@@ -560,11 +560,11 @@
 .proposal-diff { width: 100%; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: var(--text-sm); }
 .proposal-diff th { text-align: left; color: var(--text-secondary); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--border-color); }
 .proposal-diff td { padding: 5px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
-.proposal-row-open td:nth-child(2) { color: #3fb950; }
-.proposal-row-close td:nth-child(2) { color: #f85149; }
-.proposal-row-modify td:nth-child(2) { color: var(--accent-blue); }
+.proposal-row-open td:nth-child(2) { color: var(--green, #5ef29a); }
+.proposal-row-close td:nth-child(2) { color: var(--red, #ffa6b3); }
+.proposal-row-modify td:nth-child(2) { color: var(--accent-bright, #d0e4ff); }
 .proposal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
-.proposal-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+.proposal-actions button:disabled { opacity: 0.65; cursor: not-allowed; }
 .proposal-status { color: var(--text-secondary); }
 .improvement-text {
     width: 100%;
@@ -636,8 +636,8 @@
 
 .verdict-advisory-note {
     font-size: var(--text-xs);
-    color: var(--text-muted, #94a3b8);
-    opacity: 0.78;
+    color: var(--text-dim, #b4c3de);
+    opacity: 1;
     font-style: italic;
     flex-basis: 100%;
 }
@@ -695,13 +695,13 @@
     text-transform: uppercase;
     vertical-align: middle;
 }
-.action-pill.action-buy   { background: rgba(63, 185, 80, 0.2); color: #3fb950; border: 1px solid rgba(63, 185, 80, 0.4); }
-.action-pill.action-trim  { background: rgba(210, 153, 34, 0.2); color: #e3b341; border: 1px solid rgba(210, 153, 34, 0.45); }
-.action-pill.action-hold  { background: rgba(88, 166, 255, 0.16); color: #58a6ff; border: 1px solid rgba(88, 166, 255, 0.35); }
-.action-pill.action-avoid { background: rgba(248, 81, 73, 0.2); color: #f85149; border: 1px solid rgba(248, 81, 73, 0.45); }
-.action-pill.action-lesson { background: rgba(188, 140, 255, 0.18); color: #bc8cff; border: 1px solid rgba(188, 140, 255, 0.4); }
-.action-pill.action-trigger { background: rgba(240, 136, 62, 0.2); color: #ffa657; border: 1px solid rgba(240, 136, 62, 0.45); }
-.action-pill.action-rule { background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
+.action-pill.action-buy   { background: rgba(74, 222, 128, 0.18); color: #7ef7b0; border: 1px solid rgba(74, 222, 128, 0.42); }
+.action-pill.action-trim  { background: rgba(251, 191, 36, 0.18); color: #fde068; border: 1px solid rgba(251, 191, 36, 0.42); }
+.action-pill.action-hold  { background: rgba(173, 201, 235, 0.18); color: #d0e4ff; border: 1px solid rgba(173, 201, 235, 0.4); }
+.action-pill.action-avoid { background: rgba(244, 63, 94, 0.2); color: #ffadb8; border: 1px solid rgba(251, 113, 133, 0.48); }
+.action-pill.action-lesson { background: rgba(188, 140, 255, 0.18); color: #e2c6ff; border: 1px solid rgba(188, 140, 255, 0.4); }
+.action-pill.action-trigger { background: rgba(251, 146, 60, 0.2); color: #fdcf8b; border: 1px solid rgba(253, 186, 116, 0.45); }
+.action-pill.action-rule { background: rgba(56, 189, 248, 0.16); color: #93dcff; border: 1px solid rgba(56, 189, 248, 0.4); }
 
 .reco-action-btn {
     display: inline-flex;
