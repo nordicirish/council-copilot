@@ -21,6 +21,7 @@ Stable, always-loaded repository invariants. Keep this file under 200 lines and 
 - **Never run autonomously:** `branch`, `checkout`, `switch`, `fetch`, `pull`, `reset`, `rebase`, `cherry-pick`, `amend`, `rm`, worktree creation. Leave the diff in the working tree and supply a commit message.
 - **Other repository:** never edit files or run Git writes in the separate `gem_trading_agent_system` repo unless the Owner asks.
 - **Branch lifecycle:** always delete merged feature branches locally (`git branch -d`, removing/pruning any associated worktree first) and on `origin` (`git push origin --delete`, if pushed) immediately after merging into `main`.
+- **Commit hygiene (`CHANGELOG.md` + `HANDOFF.md`):** on every commit, record the changes in `CHANGELOG.md` (included in the commit) and update gitignored `HANDOFF.md` (via the `handover` skill, ≤3,000 tokens, zero secrets/balances) so the next Antigravity or Claude Code session resumes from exact state.
 
 ## 3. Protected Financial Assets (Protocol 06) — read-only to engineering agents
 - `engine_instructions/*.md` (exception: the main agent may make an edit the Owner asked for in chat; use the file edit tools so the hook prompts for consent each time, never a shell command)
