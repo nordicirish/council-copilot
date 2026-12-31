@@ -54,7 +54,8 @@ _EVALUATION_METHODOLOGY: Dict[str, Any] = {
     "return_basis_disclaimer": "hypothetical_5d_forward_returns_not_realized_portfolio_pnl_or_broker_execution",
     "price_adjustment_policy": "adjusted_total_return_with_logged_spot_normalization_and_mismatch_guard",
     "directional_excursion_policy": "defensive_actions_invert_mfe_mae_so_upside_is_adverse",
-    "recommendation_scoring_scope": "all_valid_non_alert_council_recommendations_regardless_of_sa",
+    "recommendation_scoring_scope": "non_alert_council_calls_except_watch_unresolved_do_not_buy_and_buys_not_immediate_regardless_of_sa",
+    "limit_buy_scoring_scope": "only_when_quote_was_inside_limit_at_decision_time_later_fills_not_tested",
     "agreement_score_interpretation": "consensus_strength_not_probability_of_success",
     "uncertainty_methodology": "cluster_weighted_hoeffding_95_conditional_on_disjoint_cluster_independence",
     "uncertainty_limitation": "non_overlapping_windows_do_not_prove_independence_macro_autocorrelation_may_persist",
@@ -96,6 +97,31 @@ DEFENSIVE_ACTIONS = {"TRIM", "SELL", "EXIT", "REDUCE", "LIQUIDATE", "REJECT", "A
 _OPENING_ORDER_ACTIONS = {"BUY", "ADD", "EXECUTE", "ACCUMULATE"}
 _CLOSING_ORDER_ACTIONS = {"TRIM", "SELL", "EXIT", "REDUCE", "LIQUIDATE"}
 _NON_TICKER_LABELS = {"SESSION", "PORTFOLIO", "SYSTEM", "MARKET", "COUNCIL", "GLOBAL"}
+# The sets above are scoring directions (HOLD is measured with the long side). These say what was asked for.
+BUY_SIDE_ACTIONS = frozenset({"BUY", "ADD", "ACCUMULATE"})
+SELL_SIDE_ACTIONS = frozenset(_CLOSING_ORDER_ACTIONS)
+
+
+def recommendation_class(action: Any) -> str:
+    """BUY_SIDE, SELL_SIDE, NEUTRAL (HOLD), INFORMATIONAL (WATCH/AVOID), VERDICT (EXECUTE/REJECT) or UNCLASSIFIED."""
+    act = str(action or "").strip().upper()
+    if act in BUY_SIDE_ACTIONS:
+        return "BUY_SIDE"
+    if act in SELL_SIDE_ACTIONS:
+        return "SELL_SIDE"
+    if act == "HOLD":
+        return "NEUTRAL"
+    if act in ("WATCH", "AVOID"):
+        return "INFORMATIONAL"
+    if act in ("EXECUTE", "REJECT"):
+        return "VERDICT"
+    return "UNCLASSIFIED"
+
+
+_NEGATED_BUY_PATTERN = (
+    r"(?:DO\s+NOT|DON['\u2019]?T|NEVER)\s+(?:BUY|ADD|ACCUMULATE)|NOT\s+A\s+BUY|AVOID\s+(?:BUYING|ADDING)"
+)
+_NEGATED_BUY_RE = re.compile(rf"\b(?:{_NEGATED_BUY_PATTERN})\b", re.IGNORECASE)
 
 try:
     from broker_fees import (
@@ -230,13 +256,17 @@ def _extract_ticker_from_entry(entry: Dict[str, Any]) -> str:
 
 
 def _extract_action_from_entry(entry: Dict[str, Any]) -> str:
+    """Action token in a stored row. A negated buy is AVOID, and EXECUTE counts only when no real action is named."""
     for key in ("action", "trade_state", "verdict", "action_proposed", "decision", "outcome"):
         val = str(entry.get(key) or "").strip().upper()
         if not val:
             continue
-        for tok in sorted(POSITIVE_ACTIONS | DEFENSIVE_ACTIONS, key=len, reverse=True):
-            if re.search(rf"\b{re.escape(tok)}\b", val):
+        scan = _NEGATED_BUY_RE.sub(" ", val)
+        for tok in sorted(POSITIVE_ACTIONS | DEFENSIVE_ACTIONS, key=lambda t: (t == "EXECUTE", -len(t), t)):
+            if re.search(rf"\b{re.escape(tok)}\b", scan):
                 return tok
+        if scan != val:
+            return "AVOID"
     return "HOLD"
 
 
@@ -262,28 +292,349 @@ def _flatten_decision_entries(decision_log: List[Dict[str, Any]]) -> List[Dict[s
     return flattened
 
 
-_LOGGABLE_RECO_ACTIONS = {"BUY", "ADD", "TRIM", "SELL", "EXIT", "REDUCE", "HOLD", "AVOID"}
+_LOGGABLE_RECO_ACTIONS = {"BUY", "ADD", "ACCUMULATE", "TRIM", "SELL", "EXIT", "REDUCE", "HOLD", "AVOID"}
 _RECO_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s.*actionable recommendations?", re.IGNORECASE)
 _SECTION_END_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s|---+\s*$|<details)")
-_RECO_BULLET_RE = re.compile(
-    r"^\s*(?:[*\-+]|\d+[.)])\s+\[?(?P<action>[A-Z_]+)\]?\s+(?P<ticker>\^?[A-Z][A-Z0-9.\-]{0,9})\b(?P<rest>.*)$"
-)
+_BULLET = r"^\s*(?:[*\-+]|\d+[.)])\s+"
+_TICKER = r"(?P<ticker>\^?[A-Z][A-Z0-9.\-]{0,9})\b"
+_RECO_BULLET_RE = re.compile(rf"{_BULLET}\[?(?P<action>[A-Z_]+)\]?\s+{_TICKER}(?P<rest>.*)$")
 _PRICE_RE = re.compile(r"\$\s?([0-9]{1,6}(?:,[0-9]{3})*(?:\.[0-9]{1,4})?)")
+
+# Action phrases of more than one word, and the prescribed words that are not scorable per-ticker calls.
+_WAITING_BUY_PATTERN = (
+    r"(?:BUY|ADD|ACCUMULATE)\s+(?:ON\s+(?:A\s+)?(?:TRIGGER|PULLBACK|DIP|BREAKOUT|RECLAIM|RETEST|CONFIRMATION)"
+    r"|ONLY\s+IF|IF\s+TRIGGERED)"
+)
+_WATCH_PATTERN = r"WATCH\s+FOR\s+(?:A\s+)?BUY\s+SETUP|WAIT\s+FOR\s+(?:A\s+)?CONFIRMATION|WATCH|WAIT"
+_PHRASE = rf"{_NEGATED_BUY_PATTERN}|{_WAITING_BUY_PATTERN}|{_WATCH_PATTERN}|EXECUTE|BUY\s+NOW"
+_PHRASE_BULLET_RE = re.compile(
+    rf"{_BULLET}(?:\[\s*(?P<bracket>{_PHRASE})\s*\]|(?P<bare>{_PHRASE}))(?:\s*:)?\s+\$?{_TICKER}(?P<rest>.*)$"
+)
+_WAITING_BUY_RE = re.compile(_WAITING_BUY_PATTERN)
+_WATCH_RE = re.compile(_WATCH_PATTERN)
+# A bracketed bullet that names an action in a form not understood above: kept as UNRESOLVED, never guessed.
+_UNREAD_BULLET_RE = re.compile(rf"{_BULLET}\[(?P<bracket>[^\]\[]{{2,60}})\]\s*(?::\s*)?\$?{_TICKER}(?P<rest>.*)$")
+_ACTION_WORD_RE = re.compile(
+    r"\b(?:BUY|ADD|ACCUMULATE|TRIM|SELL|EXIT|REDUCE|LIQUIDATE|HOLD|AVOID|WATCH|EXECUTE|REJECT)\b", re.IGNORECASE
+)
+_MORE_TICKERS_RE = re.compile(r"\s*(?:,|/|&|\+|and\b)\s*\$?(\^?[A-Z][A-Z0-9.\-]{0,9})\b")
+# "WAIT FOR EARNINGS NVDA": without brackets the word after the phrase may not be the ticker.
+_FILLER_WORDS = frozenset({"A", "ANY", "AT", "FOR", "IF", "INTO", "MORE", "NEW", "ON", "THE", "TO", "UNTIL"})
+_CAPS_RUN_RE = re.compile(r"(?:\s+\^?[A-Z][A-Z0-9.\-]{0,9}\b)+")
+MAX_UNSCORED_PER_REPLY = 10
+MAX_RECO_TEXT = 500
+
+# "do not add above $145" caps a real buy; "do not buy" on its own cancels it.
+_BODY_NEGATED_BUY_RE = re.compile(
+    rf"\b(?:{_NEGATED_BUY_PATTERN}|(?:DO\s+NOT|DON['\u2019]?T|NEVER)\s+(?:EXECUTE|ENTER|OPEN|INITIATE|PURCHASE)"
+    r"|NO\s+(?:NEW\s+)?(?:BUY|BUYS|BUYING|ADDS?|ENTRY|ENTRIES)|NO\s+NEW\s+POSITIONS?)\b"
+    r"(?![^;,()\n$]{0,40}\b(?:above|over|beyond|past|more|below|under|at|unless|if|until|before|after|into|los(?:ers?|ing))\b)"
+    r"|\bnot\s+recommended\b|\bhold\s+off\b(?!\s+(?:until|unless|before)\b)|\bstand\s+aside\b|\bskip\b"
+    r"|\b(?:setup|entry|trade|trigger|order|signal)\s+(?:has\s+|is\s+)?expired\b|^[\s:\-\u2013\u2014]*expired\b"
+    r"|\bno\s+longer\s+(?:valid|actionable|recommended|a\s+buy)\b|(?<!not\s)(?<!no\s)\b(?:vetoed|blocked)\b"
+    r"|(?<![\d.,])0\s*(?:sh|shares?)\b",
+    re.IGNORECASE,
+)
+_LEVEL_RE = re.compile(
+    r"\$\s?([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,4})?|[0-9]{1,6}(?:\.[0-9]{1,4})?)(?![0-9]|\.[0-9]|\s?[KMBkmb]\b)"
+)
+_CLAUSE_CUT_RE = re.compile(r"[;()\u2014\u2013]|\.\s|,(?!\d{3})")
+_CAP_RE = re.compile(
+    r"\b(?:do\s+not|don['\u2019]?t|never|avoid|no)\s+(?:new\s+)?(?:chas\w+|buy\w*|add\w*|pay\w*|enter\w*|entry|entries)\b"
+    r"|\bno\s+higher\s+than\b|\bnot\s+(?:above|over)\b",
+    re.IGNORECASE,
+)
+_NOT_BELOW_RE = re.compile(r"\bnot\s+(?:below|under)\b", re.IGNORECASE)
+_BUY_STOP_RE = re.compile(r"\bbuy[- ]stop\b", re.IGNORECASE)
+_STOP_RE = re.compile(
+    r"(?<!buy[- ])\bstop(?:[- ]loss)?\b|\bSL\b|\binvalidat\w*|\bloses?\b|\bbreach\w*|\bbreakdown\b|\b(?:breaks?|closes?)\s+(?:below|under)\b",
+    re.IGNORECASE,
+)
+_TARGET_RE = re.compile(r"\btargets?\b|\bPT\b|\bTP\b|\bT[123]\b|\btake[- ]profit\b", re.IGNORECASE)
+_LIMIT_RE = re.compile(r"\blimit\b", re.IGNORECASE)
+_UP_RE = re.compile(r">=|\u2265|>|\b(?:above|over|breakout|breaks?|reclaims?|clears?|crosses|rall(?:y|ies))\b", re.IGNORECASE)
+_DOWN_RE = re.compile(
+    r"<=|\u2264|<|\b(?:below|under|dips?|pull\s?backs?|retests?|drops?|falls?|slips?|support)\b", re.IGNORECASE
+)
+_AT_RE = re.compile(r"\b(?:at|near|around|entry|enter|between|zone|range)\b|@|~", re.IGNORECASE)
+_SUFFIX_ROLE_RE = re.compile(
+    r"^\s{0,3}(stop|target|limit|pull\s?back|dip|retest|support|breakout|breaks|reclaim)\b(?![^$;,()]{0,20}\$)", re.IGNORECASE
+)
+_UNTIL_RE = re.compile(r"\b(?:until|unless|before)\b", re.IGNORECASE)
+# Figures that describe the market ("spot $150", "3% above VWAP $118", "support at $115"), not a price to act on.
+_DESCRIBED_LEVEL_RE = re.compile(
+    r"\W*(?:(?:key|major|next|nearest|strong)\s+)*(?:support|resistance|hold(?:s|ing)\s+above)\b", re.IGNORECASE
+)
+_QUOTE_RE = re.compile(r"\b(?:spot|current(?:ly)?|trading|last)\b|\d\s?%\s+(?:above|below|over|under)\b", re.IGNORECASE)
+_TRADE_VALUE_SUFFIX_RE = re.compile(r"^\s*(?:total|notional|worth|position|of\s+(?:stock|shares))\b", re.IGNORECASE)
+# "$118-$121", "$118 to $121", "$118-121". Without its own $ sign a far figure must be attached: "$130 - 3 tranches".
+_RANGE_RE = re.compile(
+    r"(?:\s*(?P<sep>-|\u2013|to\b|and\b)\s*\$\s?|[-\u2013](?=[0-9]))(?P<high>[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,4})?|[0-9]{1,6}(?:\.[0-9]{1,4})?)"
+    r"(?![0-9%]|\.[0-9]|\s?(?:%|sh|shares|days?|sessions?|[KMBkmb]\b))"
+)
+_IF_RE = re.compile(r"\b(?:if|when|once)\b", re.IGNORECASE)
+_CONDITION_RE = re.compile(
+    r"\b(?:if|when|once|pending|provided|contingent|awaiting|wait(?:ing)?\s+for|only\s+(?:on|after|above|below)"
+    r"|(?:no|not|n['\u2019]t|never|hold\s+off)\b[^;,.$]{0,30}\b(?:until|unless|before)"
+    r"|(?:after|upon)\s+(?:a\s+)?(?:confirm\w*|close|reclaim|breakout|retest)"
+    r"|on\s+(?:a\s+)?(?:trigger|pull\s?back|dip|breakout|reclaim|retest|close|confirmation))\b",
+    re.IGNORECASE,
+)
+_EXIT_CLAUSE_RE = re.compile(rf"{_STOP_RE.pattern}|\b(?:sell|trim|exit|cut)\b", re.IGNORECASE)
+# What makes a buy immediate. Anything else that is not empty is unclear, and an unclear buy is never scored.
+_NOW_RE = re.compile(r"(?<!for )\b(?:now|immediately)\b|\bat\s+(?:the\s+)?market\b|\bmarket\s+order\b", re.IGNORECASE)
+_SIZED_RE = re.compile(r"\d\s*(?:sh|shares?|%)|\b(?:position|size|tranche)\b", re.IGNORECASE)
+# "Now" counts in a clause of plain order words. A size alone counts only when every clause is plain order words:
+# "consider 5 sh" and "5 sh; cash floor blocks this" are unclear.
+_ORDER_WORDS = frozenset(
+    "a accumulate add additional all an another at buy buying capital enter equity execute first for full half immediately "
+    "in initial initiate initiating market more nav new now of opening order portfolio position price right sh share "
+    "shares size small start starter starting take target targets the to today total tranche up with worth notional".split()
+)
+# Wording that makes a buy wait. _NEEDS_RE and _TECHNICAL_RE also describe the market, so "now" overrides them.
+_WAIT_RE = re.compile(
+    r"\b(?:if|when|once|until|unless|after|upon|following|pending|provided|contingent|await\w*|wait\w*|defer\w*|postpone\w*"
+    r"|yet|tomorrow|later|queued|suspended|paused|frozen|on\s+hold|cancell?ed|do\s+not\s+deploy|blocks?\s+(?:this|the|new|any)"
+    r"|(?:at|on)\s+the\s+open|(?:mon|tues|wednes|thurs|fri)day|subject\s+to|(?:not|only)\s+(?:before|on|above|below|met|triggered|confirmed)"
+    r"|next\s+(?:day|week|month|session|earnings)"
+    r"|on\s+(?:a\s+)?(?:trigger|pull\s?back|dip|breakout|reclaim|retest|close|confirmation))\b",
+    re.IGNORECASE,
+)
+_NEEDS_RE = re.compile(r"\b(?:confirm(?:s|ation)?|needs?|needed|requires?|required|must)\b", re.IGNORECASE)
+_TECHNICAL_RE = re.compile(
+    r"\b(?:above|over|below|under|reclaims?|breaks?|breakout|clears?|crosses|dips?|pull\s?backs?|retests?)\b", re.IGNORECASE
+)
+_EXIT_LEAD_IN_RE = re.compile(
+    r"(?:\b(?:with|a|an|the|if|when|once|on|it|price|hard|protective|initial|trailing|and|your|set|use|until|unless|after|upon)\b\s*)+$",
+    re.IGNORECASE,
+)
+# Conditions a single price cannot prove.
+_MORE_THAN_PRICE_RE = re.compile(
+    r"\b(?:clos(?:e|es|ing)|volume|rvol|confirm(?:s|ation)?|vwap|earnings|cpi|fomc|vix|rsi)\b", re.IGNORECASE
+)
 
 
 def _direction(action: str) -> str:
     return "DEFENSIVE" if action in DEFENSIVE_ACTIONS else "POSITIVE"
 
 
+def _price_role(context: str, suffix: str, sell_side: bool) -> Tuple[Optional[str], Optional[str]]:
+    """(role, comparator) of one $ figure, from the words beside it. (None, None) when nothing says what it is."""
+    if _QUOTE_RE.search(context) or (not sell_side and _DESCRIBED_LEVEL_RE.match(context)):
+        return "quote", None
+    up, down = _UP_RE.search(context), _DOWN_RE.search(context)
+    if not sell_side and _BUY_STOP_RE.search(context):
+        return "trigger", ">="
+    if not sell_side and not _STOP_RE.search(context) and re.search(r"\b(?:sell|trim|exit|cut)\b", context, re.IGNORECASE):
+        return ("target", None) if re.search(r"\b(?:sell|trim)\b", context, re.IGNORECASE) else ("quote", None)
+    if _NOT_BELOW_RE.search(context):
+        return ("limit" if sell_side else "trigger"), ">="
+    if not sell_side and _CAP_RE.search(context) and not _UNTIL_RE.search(context):
+        return "max_price", "<="
+    if _STOP_RE.search(context):
+        return ("trigger", "<=") if sell_side else ("stop", None)
+    if _TARGET_RE.search(context):
+        return ("limit", ">=") if sell_side else ("target", None)
+    if _LIMIT_RE.search(context):
+        return "limit", ">=" if sell_side else "<="
+    if up or down:
+        op = ">=" if up and (not down or up.end() > down.end()) else "<="
+        if not sell_side and op == "<=" and re.search(r"<|\u2264", context) and not _IF_RE.search(context):
+            return "limit", "<="  # "buy <= $140" is a price cap, "if <= $140" is a trigger
+        return "trigger", op
+    tail = _SUFFIX_ROLE_RE.match(suffix)
+    if tail:
+        return _price_role(tail.group(1), "", sell_side)
+    if _UNTIL_RE.search(context):
+        return "trigger", None
+    if _AT_RE.search(context):
+        return "limit", ">=" if sell_side else "<="
+    return None, None
+
+
+def _without_exit_terms(clause: str) -> str:
+    """`clause` without its stop or exit wording: "once it reclaims the 50-day with a stop at $110" keeps the first part."""
+    kept: List[str] = []
+    pos = 0
+    while True:
+        m = _EXIT_CLAUSE_RE.search(clause, pos)
+        if not m:
+            return " ".join(kept + [clause[pos:]])
+        head = clause[pos:m.start()]
+        kept.append(head[:-80] + _EXIT_LEAD_IN_RE.sub("", head[-80:]))
+        price = _LEVEL_RE.search(clause, m.end())
+        if not price:
+            return " ".join(kept)
+        pos = price.end()
+
+
+def _buy_condition(body: str, levels: Dict[str, str], unexplained: bool, now: bool) -> str:
+    """price_condition of a buy. Only plainly immediate wording gives UNCONDITIONAL."""
+    clauses = [_without_exit_terms(c) for c in _CLAUSE_CUT_RE.split(body)]
+    text = " ; ".join(clauses)
+    orders = [c for c in clauses if {w.lower() for w in re.findall(r"[^\W\d_]+", c)} <= _ORDER_WORDS]
+    now = now or any(_NOW_RE.search(c) for c in orders)
+    if "trigger" in levels or _WAIT_RE.search(text) or (not now and _NEEDS_RE.search(text)):
+        return "CONDITIONAL"
+    if "limit" in levels or "max_price" in levels:
+        return "LIMIT"
+    if unexplained:
+        return "UNCLEAR"
+    if now:
+        return "UNCONDITIONAL"
+    if _TECHNICAL_RE.search(text):
+        return "CONDITIONAL"
+    immediate = (len(orders) == len(clauses) and _SIZED_RE.search(text)) or not re.search(r"\w", text)
+    return "UNCONDITIONAL" if immediate else "UNCLEAR"
+
+
+def _same_scale(low: str, high: str) -> bool:
+    """False when two figures are too far apart to be one price range ("$130-3 tranches")."""
+    a, b = Decimal(low), Decimal(high.replace(",", ""))
+    return a > 0 and b > 0 and max(a, b) <= 2 * min(a, b)
+
+
+def _is_trade_value(before: str, context: str, suffix: str) -> bool:
+    """True for an amount of money ("~$900 total", "(5% of position, $900)") rather than a price."""
+    bare = not context.strip(" ~\u2248")
+    return bool(_TRADE_VALUE_SUFFIX_RE.match(suffix)) or (
+        bare and ("~" in context or "\u2248" in context or before.rfind("(") > before.rfind(")"))
+    )
+
+
+def _read_price_terms(action: str, body: str, waiting: bool = False, now: bool = False) -> Dict[str, Any]:
+    """Price terms a recommendation states: `levels` by role (exact decimal strings), `trigger_op`, `price_condition`.
+
+    price_condition is CONDITIONAL (waits for something), LIMIT (only a price limit), UNCLEAR (the wording does
+    not say) or UNCONDITIONAL, and is given only for buy-side and sell-side actions. A buy is UNCONDITIONAL only
+    when it reads as immediate: no text, a size, or "now". A stop or target is never taken as the entry price.
+    """
+    sell_side = action in SELL_SIDE_ACTIONS
+    sell_now = sell_side and bool(_NOW_RE.search(body))
+    levels: Dict[str, str] = {}
+    trigger_op: Optional[str] = None
+    unexplained = bool(re.search(r"\$\s?\d{7,}", body))
+    prev_end = 0
+    for m in _LEVEL_RE.finditer(body):
+        if m.start() < prev_end:  # already read as the far end of a range
+            continue
+        before = body[prev_end:m.start()]
+        context = _CLAUSE_CUT_RE.split(before)[-1]
+        amount = m.group(1).replace(",", "")
+        prev_end = m.end()
+        suffix = body[m.end():m.end() + 24]
+        if _is_trade_value(before, context, suffix):
+            continue
+        role, op = _price_role(context, suffix, sell_side)
+        if sell_now and re.search(r"\bstop\b", context, re.IGNORECASE) and not _IF_RE.search(context):
+            role, op = "stop", None  # "trim 25% now, stop $92 on the rest"
+        span = _RANGE_RE.match(body, m.end()) if role in ("limit", "trigger", None) else None
+        if span and (span.group("sep") != "and" or "between" in context.lower()) and _same_scale(amount, span.group("high")):
+            # "$118-$121": a buy zone is open up to its top, a sell zone from its bottom.
+            prev_end = span.end()
+            far = span.group("high").replace(",", "")
+            if role:
+                amount = (max if op == "<=" or not sell_side else min)(amount, far, key=Decimal)
+        unexplained = unexplained or role is None or Decimal(amount) <= 0
+        if role == "trigger" and role in levels and op != trigger_op:
+            trigger_op = None  # "if <= $118 or >= $130": one comparator cannot describe it
+        if role in (None, "quote") or role in levels or Decimal(amount) <= 0:
+            continue
+        levels[role] = amount
+        if role == "trigger":
+            trigger_op = op
+    out: Dict[str, Any] = {"levels": levels}
+    if trigger_op:
+        out["trigger_op"] = trigger_op
+    if action not in BUY_SIDE_ACTIONS and not sell_side:
+        return out
+    if waiting:
+        out["price_condition"] = "CONDITIONAL"
+    elif not sell_side:
+        out["price_condition"] = _buy_condition(body, levels, unexplained, now)
+    elif "trigger" in levels or _CONDITION_RE.search(body):
+        out["price_condition"] = "CONDITIONAL"
+    elif "limit" in levels or "max_price" in levels:
+        out["price_condition"] = "LIMIT"
+    elif unexplained:
+        out["price_condition"] = "UNCLEAR"
+    else:
+        out["price_condition"] = "UNCONDITIONAL"
+    out["needs_more_than_price"] = out["price_condition"] == "CONDITIONAL" and bool(_MORE_THAN_PRICE_RE.search(body))
+    return out
+
+
+def waiting_buy_reason(action: Any, condition: Any, state: Any) -> Optional[str]:
+    """Why a buy's decision-time price is not its entry, or None when it is (or the call is not a buy).
+
+    A buy on a trigger never counts as bought at the decision-time price. A limit buy does only when the quote
+    was already inside the limit. A missing condition means the row predates the field and is scored as before;
+    one that is present but not understood is unclear.
+    """
+    if condition is None or action not in BUY_SIDE_ACTIONS or condition == "UNCONDITIONAL":
+        return None
+    if condition == "LIMIT":
+        return None if state == "CONDITION_MET" else "buy_limit_not_met"
+    return "buy_on_trigger" if condition == "CONDITIONAL" else "buy_terms_unclear"
+
+
+def evaluate_price_condition(reco: Dict[str, Any], spot: Any) -> Optional[str]:
+    """Whether a recommendation's own price terms held at `spot`, the decision-time quote.
+
+    NO_CONDITION, CONDITION_MET, AWAITING_TRIGGER, INVALIDATED (a waiting buy already at or below its own stop),
+    NOT_EVALUABLE (no testable price, or price alone cannot prove it) or DATA_NOT_LIVE (no valid quote). It never
+    means that a trade was made.
+    """
+    condition = reco.get("price_condition")
+    if condition is None:
+        return None
+    if condition == "UNCONDITIONAL":
+        return "NO_CONDITION"
+    price = _parse_positive_decimal(spot)
+    if price is None:
+        return "DATA_NOT_LIVE"
+    levels = reco.get("levels") or {}
+    sell_side = reco.get("action") in SELL_SIDE_ACTIONS
+    # A breakout buy normally starts below its future stop, so only a buy at or below the quote can be invalidated.
+    if not sell_side and "stop" in levels and reco.get("trigger_op") != ">=" and price <= Decimal(levels["stop"]):
+        return "INVALIDATED"
+    tests: List[Tuple[Decimal, Optional[str]]] = []
+    if "trigger" in levels:
+        if not reco.get("trigger_op"):
+            return "NOT_EVALUABLE"
+        tests.append((Decimal(levels["trigger"]), reco.get("trigger_op")))
+    if "limit" in levels:
+        limit = Decimal(levels["limit"])
+        if not sell_side:
+            tests.append((limit, "<="))
+        elif not tests:
+            tests.append((limit, ">="))
+        elif reco.get("trigger_op") == "<=" and limit > tests[0][0] and price >= limit:
+            tests = [(limit, ">=")]  # "sell at limit $11, stop $9": either price is enough
+    if "max_price" in levels:
+        tests.append((Decimal(levels["max_price"]), "<="))
+    if not tests or (condition == "CONDITIONAL" and not {"trigger", "limit"} & set(levels)):
+        return "NOT_EVALUABLE"
+    if not all(price >= lvl if op == ">=" else price <= lvl for lvl, op in tests):
+        return "AWAITING_TRIGGER"
+    # A condition with no price of its own ("limit $125, on hold") is not proved by the limit being met.
+    unproved = reco.get("needs_more_than_price") or (condition == "CONDITIONAL" and "trigger" not in levels)
+    return "NOT_EVALUABLE" if unproved else "CONDITION_MET"
+
+
 def extract_chat_recommendations(
     response_text: str,
     known_tickers: Optional[set] = None,
     conflicts_out: Optional[List[Dict[str, Any]]] = None,
+    unscored_out: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Extracts per-ticker `[ACTION] TICKER ... $price` bullets from the Actionable Recommendations section.
 
-    Only BUY/ADD/TRIM/SELL/EXIT/REDUCE/HOLD/AVOID bullets are returned (LESSON/TRIGGER/WATCH are not
-    scorable decisions). When known_tickers is given, symbols outside it are dropped.
+    Returns readable BUY/ADD/ACCUMULATE/TRIM/SELL/EXIT/REDUCE/HOLD/AVOID calls. A returned buy is scored only
+    when it was immediate (see `waiting_buy_reason`). When
+    `unscored_out` is given it receives the rest, each with a `record_class`: WATCH, NEGATED_BUY ("do not buy"),
+    WAITING_BUY (a buy-on-trigger beside a sell of the same stock) or UNRESOLVED with an `unresolved_reason`
+    (a bare EXECUTE verdict, an untracked ticker, unclear wording). UNRESOLVED text is kept, never guessed.
 
     Amendment A-1: a reply that recommends opposite directions for the same ticker (e.g. HOLD and
     TRIM UMAC) is self-contradictory, so none of that ticker's bullets are returned. Each blocked
@@ -294,7 +645,36 @@ def extract_chat_recommendations(
     known = {str(t).strip().upper() for t in known_tickers} if known_tickers else None
 
     results: List[Dict[str, Any]] = []
+    unscored: List[Dict[str, Any]] = []
     seen: set = set()
+
+    def _item(action: str, raw: str, ticker: str, rest: str, line: str, waiting: bool = False) -> Dict[str, Any]:
+        # The first $ figure is the level the bullet cites (stop / limit / target), NOT the spot
+        # price at decision time, so it is kept as "level" and never used as the entry price.
+        level_m = _PRICE_RE.search(rest)
+        text = line.strip().lstrip("*-+ ").strip()
+        out = {
+            "ticker": ticker,
+            "action": action,
+            "level": _safe_float(level_m.group(1).replace(",", "")) if level_m else None,
+            "text": text[:MAX_RECO_TEXT],
+            "action_raw": raw[:80],
+            **_read_price_terms(action, rest, waiting, raw == "BUY NOW"),
+        }
+        if len(text) > MAX_RECO_TEXT:
+            out["text_truncated"] = True
+        return out
+
+    def _set_aside(record_class: str, item: Dict[str, Any], reason: Optional[str] = None) -> None:
+        key = (item["ticker"], record_class)
+        if key in seen or len(unscored) >= MAX_UNSCORED_PER_REPLY:
+            return
+        seen.add(key)
+        item["record_class"] = record_class
+        if reason:
+            item["unresolved_reason"] = reason
+        unscored.append(item)
+
     in_section = False
     for raw_line in response_text.splitlines():
         if _RECO_HEADING_RE.match(raw_line):
@@ -306,39 +686,84 @@ def extract_chat_recommendations(
             in_section = False
             continue
         line = raw_line.replace("**", "").replace("__", "").replace("`", "")
-        m = _RECO_BULLET_RE.match(line)
-        if not m:
-            continue
-        action = m.group("action").upper()
+        phrase = _PHRASE_BULLET_RE.match(line)
+        m = phrase or _RECO_BULLET_RE.match(line)
+        if phrase:
+            bracketed = phrase.group("bracket") is not None
+            raw = " ".join((phrase.group("bracket") or phrase.group("bare")).split())
+        elif m and m.group("action") in _LOGGABLE_RECO_ACTIONS:
+            raw = m.group("action")
+            bracketed = f"[{raw}]" in line
+        else:
+            m = _UNREAD_BULLET_RE.match(line)
+            if not m or not _ACTION_WORD_RE.search(m.group("bracket")):
+                continue
+            raw, bracketed = " ".join(m.group("bracket").split()), True
         ticker = m.group("ticker").upper().rstrip(".-")
-        if action not in _LOGGABLE_RECO_ACTIONS or ticker in _NON_TICKER_LABELS:
+        rest = m.group("rest") or ""
+        if ticker in _NON_TICKER_LABELS:
+            continue
+        run = _CAPS_RUN_RE.match(rest) if not bracketed and ticker in _FILLER_WORDS else None
+        if run:
+            named = [t for t in run.group(0).split() if known is not None and t in known]
+            if named:
+                _set_aside("UNRESOLVED", _item("UNRESOLVED", raw, named[0], rest, line), "UNREADABLE_ACTION")
             continue
         if known is not None and ticker not in known:
+            if bracketed:  # without brackets this is as likely to be prose as a ticker
+                _set_aside("UNRESOLVED", _item("UNRESOLVED", raw, ticker, rest, line), "UNTRACKED_TICKER")
             continue
-        key = (ticker, action)
+
+        waiting = bool(phrase and _WAITING_BUY_RE.fullmatch(raw))
+        if phrase and _NEGATED_BUY_RE.fullmatch(raw):
+            _set_aside("NEGATED_BUY", _item("AVOID", raw, ticker, rest, line))
+            continue
+        if phrase and _WATCH_RE.fullmatch(raw):
+            _set_aside("WATCH", _item("WATCH", raw, ticker, rest, line))
+            continue
+        action = raw.split()[0] if (waiting or raw == "BUY NOW") else raw
+        if action not in _LOGGABLE_RECO_ACTIONS:
+            reason = "VERDICT_WITHOUT_DIRECTION" if raw == "EXECUTE" else "UNREADABLE_ACTION"
+            _set_aside("UNRESOLVED", _item("UNRESOLVED", raw, ticker, rest, line), reason)
+            continue
+        if action in BUY_SIDE_ACTIONS and _BODY_NEGATED_BUY_RE.search(rest):
+            _set_aside("UNRESOLVED", _item("UNRESOLVED", raw, ticker, rest, line), "CONTRADICTORY_BUY_WORDING")
+            continue
+
+        more, pos = _MORE_TICKERS_RE.match(rest), 0
+        while more and known is not None and more.group(1) in known:
+            _set_aside("UNRESOLVED", _item("UNRESOLVED", raw, more.group(1), rest, line), "SEVERAL_TICKERS_IN_ONE_BULLET")
+            pos = more.end()
+            more = _MORE_TICKERS_RE.match(rest, pos)
+
+        item = _item(action, raw, ticker, rest, line, waiting)
+        key = (ticker, action, item.get("price_condition") if action in BUY_SIDE_ACTIONS else None)
         if key in seen:
             continue
         seen.add(key)
-        # The first $ figure is the level the bullet cites (stop / limit / target), NOT the spot
-        # price at decision time, so it is kept as "level" and never used as the entry price.
-        level_m = _PRICE_RE.search(m.group("rest") or "")
-        level = _safe_float(level_m.group(1).replace(",", "")) if level_m else None
-        results.append({
-            "ticker": ticker,
-            "action": action,
-            "level": level,
-            "text": line.strip().lstrip("*-+ ").strip()[:500],
-        })
+        results.append(item)
 
-    directions: Dict[str, set] = {}
+    # "Trim now, buy back on a trigger" is one plan, not a contradiction: the call to act now stands.
+    defensive = {r["ticker"] for r in results if _direction(r["action"]) == "DEFENSIVE"}
+    for r in [r for r in results if r["ticker"] in defensive and _WAITING_BUY_RE.fullmatch(r["action_raw"])]:
+        results.remove(r)
+        _set_aside("WAITING_BUY", r)
+
+    actions_by_ticker: Dict[str, set] = {}
     for r in results:
-        directions.setdefault(r["ticker"], set()).add(_direction(r["action"]))
-    conflicted = {t for t, dirs in directions.items() if len(dirs) > 1}
+        actions_by_ticker.setdefault(r["ticker"], set()).add(r["action"])
+    for u in unscored:  # "buy" and "do not buy" for one stock contradict each other
+        if u["record_class"] == "NEGATED_BUY" and actions_by_ticker.get(u["ticker"], set()) & BUY_SIDE_ACTIONS:
+            actions_by_ticker[u["ticker"]].add("AVOID")
+    conflicted = {t for t, acts in actions_by_ticker.items() if len({_direction(a) for a in acts}) > 1}
     if conflicted:
         if conflicts_out is not None:
             for t in sorted(conflicted):
-                conflicts_out.append({"ticker": t, "actions": sorted({r["action"] for r in results if r["ticker"] == t})})
+                conflicts_out.append({"ticker": t, "actions": sorted(actions_by_ticker[t])})
         results = [r for r in results if r["ticker"] not in conflicted]
+        unscored = [u for u in unscored if u["ticker"] not in conflicted]
+    if unscored_out is not None:
+        unscored_out.extend(unscored)
     return results
 
 
@@ -525,19 +950,8 @@ def extract_agreement_basis(raw_payload_json: Optional[str]) -> Optional[str]:
     return m.group(1).lower() if m else None
 
 
-def dedupe_decision_entries(
-    entries: List[Dict[str, Any]],
-) -> Tuple[List[Dict[str, Any]], int, List[Dict[str, Any]]]:
-    """Amendment A-1 backtest hygiene, applied to oldest-first entries before scoring.
-
-    1. Simultaneous conflicts: entries for one ticker from the same session (same session_id, or the
-       same timestamp when no session_id) that point in opposite directions (e.g. HOLD + TRIM) are
-       excluded, since one reply cannot be scored as both right and wrong.
-    2. Duplicates: one entry per (date, ticker, action) is kept (the earliest).
-
-    Returns (kept_entries, duplicates_removed, conflicting_sessions). Entries without a ticker pass
-    through untouched (they are skipped during scoring anyway).
-    """
+def _simultaneous_conflicts(entries: List[Dict[str, Any]]) -> Tuple[set, List[Dict[str, Any]]]:
+    """(ids of excluded entries, conflict records) for one ticker called both ways in one session (A-1)."""
     def _ts(e: Dict[str, Any]) -> Any:
         return e.get("date") or e.get("timestamp") or e.get("timestamp_utc")
 
@@ -571,7 +985,23 @@ def dedupe_decision_entries(
                 "actions": actions,
                 "row_count": len(group),
             })
+    return excluded_ids, conflicts
 
+
+def dedupe_decision_entries(
+    entries: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], int, List[Dict[str, Any]]]:
+    """Amendment A-1 backtest hygiene, applied to oldest-first entries before scoring.
+
+    1. Simultaneous conflicts: entries for one ticker from the same session (same session_id, or the
+       same timestamp when no session_id) that point in opposite directions (e.g. HOLD + TRIM) are
+       excluded, since one reply cannot be scored as both right and wrong.
+    2. Duplicates: one entry per (date, ticker, action) is kept (the earliest).
+
+    Returns (kept_entries, duplicates_removed, conflicting_sessions). Entries without a ticker pass
+    through untouched (they are skipped during scoring anyway).
+    """
+    excluded_ids, conflicts = _simultaneous_conflicts(entries)
     kept: List[Dict[str, Any]] = []
     seen: set = set()
     duplicates = 0
@@ -580,7 +1010,7 @@ def dedupe_decision_entries(
             continue
         ticker = _extract_ticker_from_entry(e)
         if ticker:
-            dt = _parse_entry_datetime_ny(_ts(e))
+            dt = _parse_entry_datetime_ny(e.get("date") or e.get("timestamp") or e.get("timestamp_utc"))
             key = (dt.date().isoformat() if dt else "", ticker, _extract_action_from_entry(e))
             if key in seen:
                 duplicates += 1
@@ -1831,17 +2261,60 @@ def _sort_key_utc(raw_date: Any) -> datetime:
     return dt.astimezone(timezone.utc) if dt is not None else _MIN_UTC_DT
 
 
+def unscored_record_class(entry: Dict[str, Any]) -> Optional[str]:
+    """`watch`, `unresolved` or `negated_buy` for a stored row that is not a scorable call, else None."""
+    votes = entry.get("votes") if isinstance(entry.get("votes"), dict) else {}
+    action = str(entry.get("action") or entry.get("action_proposed") or "").strip().upper()
+    outcome = str(entry.get("decision_outcome") or "").strip().upper()
+    record_class = str(votes.get("record_class") or "").strip().upper()
+    if "UNRESOLVED" in (action, outcome, record_class):
+        return "unresolved"
+    if record_class == "NEGATED_BUY":
+        return "negated_buy"
+    if "WATCH" in (action, record_class):
+        return "watch"
+    return None
+
+
+def _split_scorable(entries: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """(entries that may be scored, counts of the rows set aside). Runs before duplicates are removed, so a
+    waiting buy cannot displace a real one; conflicts are checked first, so A-1 results do not change."""
+    counts = dict.fromkeys(
+        ("watch", "unresolved", "negated_buy", "buy_on_trigger", "buy_limit_not_met", "buy_terms_unclear"), 0
+    )
+    calls: List[Dict[str, Any]] = []
+    for e in entries:
+        reason = unscored_record_class(e)
+        if reason:
+            counts[reason] += 1
+        else:
+            calls.append(e)
+    conflicted, _ = _simultaneous_conflicts(calls)
+    scorable: List[Dict[str, Any]] = []
+    for e in calls:
+        votes = e.get("votes") if isinstance(e.get("votes"), dict) else {}
+        waiting = waiting_buy_reason(
+            _extract_action_from_entry(e), votes.get("price_condition"), votes.get("trigger_state")
+        )
+        if waiting and id(e) not in conflicted:
+            counts[waiting] += 1
+        else:
+            scorable.append(e)
+    return scorable, counts
+
+
 def scored_decisions(decision_log: Any) -> Tuple[List[Dict[str, Any]], int, int, List[Dict[str, Any]]]:
     """Council recommendations eligible for scoring, oldest first: (entries, total_logged, duplicates_removed, conflicts).
 
-    Includes ALL valid non-alert per-ticker Council recommendations regardless of whether an
-    agreement score (S_A) is present. Alert Sentinel rows are explicitly excluded and remain
-    isolated in `backtest_alert_log()`.
+    Includes non-alert Council calls with or without an agreement score (S_A). WATCH, unresolved and
+    negated-buy rows and buys that were not immediate are left out (see `_split_scorable`). Alert Sentinel rows are
+    excluded and remain isolated in `backtest_alert_log()`.
     """
     raw_list = list(decision_log) if isinstance(decision_log, list) else []
     entries = [e for e in _flatten_decision_entries(raw_list) if not _is_alert_decision_entry(e)]
     # Adapters differ in order (SQLite lists newest-first); sort oldest-first by UTC instant.
     entries.sort(key=lambda e: _sort_key_utc(_entry_timestamp(e)))
+    entries, _ = _split_scorable(entries)
     # Amendment A-1: drop repeats and simultaneous HOLD/TRIM conflicts, so repeats do not inflate the sample.
     kept, duplicates, conflicts = dedupe_decision_entries(entries)
     return kept, len(entries), duplicates, conflicts
@@ -1862,8 +2335,9 @@ def backtest_decision_log(
 ) -> Dict[str, Any]:
     """Evaluates Council decision_log recommendations against forward historical OHLCV bars.
 
-    Scores all valid non-alert Council recommendations independently of `agreement_score_sa`
-    (S_A is optional metadata used solely for consensus-strength stratification).
+    Scores non-alert Council calls independently of `agreement_score_sa`. WATCH, unresolved and negated-buy
+    rows and buys that were not immediate are counted in `reconciliation.isolated_not_scored`, not scored.
+    S_A is optional metadata used solely for consensus-strength stratification.
     ``pending_count`` is the decisions not scored yet because their five sessions, or SPY's
     exact-date observations for those sessions, are not complete.
     """
@@ -1880,7 +2354,9 @@ def backtest_decision_log(
     )
     all_flattened = _flatten_decision_entries(raw_list)
     alert_rows_isolated = sum(1 for e in all_flattened if _is_alert_decision_entry(e))
-    council_logged_entries = [e for e in all_flattened if not _is_alert_decision_entry(e)]
+    council_logged_entries, isolated_not_scored = _split_scorable(
+        [e for e in all_flattened if not _is_alert_decision_entry(e)]
+    )
 
     logged_with_valid_sa = 0
     logged_missing_sa = 0
@@ -2096,6 +2572,7 @@ def backtest_decision_log(
     by_action_summary = {
         act: {
             "direction": b["direction"],
+            "action_class": recommendation_class(act),
             "count": b["count"],
             "hit_rate_pct": round((b["hits"] / b["count"]) * 100.0, 1),
             **_subgroup_uncertainty(b["entries"]),
@@ -2156,6 +2633,7 @@ def backtest_decision_log(
         "total_raw_log_rows": len(raw_list),
         "session_level_rows_ignored": session_level_rows_ignored,
         "alert_rows_isolated": alert_rows_isolated,
+        "isolated_not_scored": isolated_not_scored,
         "total_parsed_recommendations": total_logged,
         "total_logged": total_logged,
         "logged_with_valid_sa": logged_with_valid_sa,
@@ -2256,10 +2734,25 @@ _ALERT_DEFENSIVE_LABEL_RE = re.compile(
 )
 
 
+# Labels the sentinel gives its watchlist buy-zone rules. It can relabel a Council rule for the same level.
+_ENTRY_ALERT_LABEL_RE = re.compile(r"Entry: (?:VWAP Reclaim|VWAP Pullback|Daily Demand OB \([^()]{1,40}\)|Fib Breakout|HOD Breakout)")
+
+
 def infer_alert_action(event: Dict[str, Any]) -> str:
-    """Maps a fired AlertMonitor event to a directional action for forward-return scoring."""
+    """Maps a fired AlertMonitor event to a directional action for forward-return scoring.
+
+    The recommendation that armed the level decides when it is known, then the sentinel's own "Entry:" label
+    (a dip into a buy zone is a buy signal although price falls), then the label, message and operator.
+    """
     source = str(event.get("source") or "").strip().lower()
     label = str(event.get("label") or "")
+    armed_for = str(event.get("recommended_action") or "").strip().upper()
+    if armed_for in BUY_SIDE_ACTIONS:
+        return "BUY"
+    if armed_for in SELL_SIDE_ACTIONS:
+        return "TRIM"
+    if source in ("sentinel", "council") and _ENTRY_ALERT_LABEL_RE.fullmatch(label):
+        return "BUY"
     msg = str(event.get("message") or "")
     op = str(event.get("op") or "").strip().lower()
     direction = str(event.get("direction") or "").strip().lower()
@@ -2313,7 +2806,10 @@ def _alert_rule_group_key(entry: Dict[str, Any]) -> str:
         return f"sector_rotation:{sig}"
     metric = str(votes.get("metric") or "price").strip().lower()
     op = str(votes.get("op") or "").strip().lower()
-    return f"{alert_source}:{metric} {op}".strip()
+    key = f"{alert_source}:{metric} {op}".strip()
+    if op in ("<=", "crosses_below") and _extract_action_from_entry(entry) == "BUY":
+        return f"{key} entry"  # a dip-buy alert must not share a bucket with stop alerts
+    return key
 
 
 def backtest_alert_log(

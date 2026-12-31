@@ -9,6 +9,7 @@ Never mutates authoritative portfolio SSoT or trading rules.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 import math
 import os
@@ -137,6 +138,20 @@ def _normalize_ticker(raw: Any) -> str:
     if not re.match(r"^[\^A-Z0-9.\-]{1,12}$", clean):
         return ""
     return clean
+
+
+# Which Council turn last asked for a level, and the call it belonged to. Only upsert_rules sets these, from
+# server-side values: rule bodies come from the API and from model output, so the same keys there are ignored.
+_SESSION_ID_RE = re.compile(r"[A-Za-z0-9_.:\-]{1,64}")
+_RECOMMENDED_ACTIONS: Set[str] = {"BUY", "ADD", "ACCUMULATE", "TRIM", "SELL", "EXIT", "REDUCE"}
+
+
+def _origin_fields(session_id: Any, action: Any) -> Dict[str, Optional[str]]:
+    sid = session_id if isinstance(session_id, str) and _SESSION_ID_RE.fullmatch(session_id) else None
+    return {
+        "armed_by_session_id": sid,
+        "recommended_action": action if sid and isinstance(action, str) and action in _RECOMMENDED_ACTIONS else None,
+    }
 
 
 def _normalize_rule_input(raw: Dict[str, Any], source: str = "manual") -> Dict[str, Any]:
@@ -310,7 +325,9 @@ class AlertMonitor:
                     if isinstance(raw_rules, list):
                         for item in raw_rules:
                             try:
-                                loaded_rules.append(_normalize_rule_input(item, source=item.get("source", "manual")))
+                                rule = _normalize_rule_input(item, source=item.get("source", "manual"))
+                                rule.update(_origin_fields(item.get("armed_by_session_id"), item.get("recommended_action")))
+                                loaded_rules.append(rule)
                             except Exception:
                                 continue
                     self._rules = loaded_rules[:MAX_TOTAL_RULES]
@@ -369,6 +386,7 @@ class AlertMonitor:
                         "one_shot": norm["one_shot"],
                         "cooldown_sec": norm["cooldown_sec"],
                         "source": norm["source"],
+                        **_origin_fields(None, None),
                     })
                     self._rules[idx] = merged
                     self._persist()
@@ -389,7 +407,13 @@ class AlertMonitor:
         rules: List[Dict[str, Any]],
         source: str = "council",
         replace_source: bool = False,
+        armed_by_session_id: Optional[str] = None,
+        recommended_actions: Optional[Dict[Tuple[str, Decimal, str], str]] = None,
     ) -> Dict[str, Any]:
+        """Arms rules. `armed_by_session_id` records the Council turn that asked for them, and
+        `recommended_actions` maps (ticker, price, "<=" or ">=") to that turn's call for the level. The link means
+        "the latest turn that asked for this level", not that the call was acted on. Only Council rules carry it,
+        and it is cleared when another source relabels the rule."""
         norm_source = str(source or "council").strip().lower()
         if norm_source not in VALID_SOURCES:
             norm_source = "council"
@@ -400,6 +424,12 @@ class AlertMonitor:
                 valid_incoming.append(_normalize_rule_input(item, source=norm_source))
             except Exception:
                 continue
+        if armed_by_session_id is not None:
+            for norm in valid_incoming:
+                level = Decimal(str(norm["target"])) if norm.get("target") is not None else None
+                side = {"crosses_below": "<=", "crosses_above": ">="}.get(norm["op"], norm["op"])
+                call = (recommended_actions or {}).get((norm["ticker"], level, side))
+                norm.update(_origin_fields(armed_by_session_id, call))
 
         armed: List[Dict[str, Any]] = []
         removed = 0
@@ -434,6 +464,10 @@ class AlertMonitor:
                         "one_shot": norm["one_shot"],
                         "cooldown_sec": norm["cooldown_sec"],
                     })
+                    if existing.get("source") != norm_source:
+                        existing.update(_origin_fields(None, None))
+                    elif armed_by_session_id is not None:
+                        existing.update({k: norm.get(k) for k in ("armed_by_session_id", "recommended_action")})
                     armed.append(dict(existing))
                     continue
 
@@ -844,6 +878,7 @@ class AlertMonitor:
                     "triggered_at_utc": now_iso,
                     "acknowledged": False,
                 }
+                event.update({k: rule[k] for k in ("armed_by_session_id", "recommended_action") if rule.get(k)})
                 raw_obs_time = row.get("observation_time")
                 if isinstance(raw_obs_time, str) and raw_obs_time.strip():
                     event["price_observed_at_utc"] = raw_obs_time.strip()

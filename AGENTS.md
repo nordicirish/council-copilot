@@ -12,6 +12,7 @@ Stable, always-loaded repository invariants. Keep this file under 200 lines and 
 
 **Working method** (adapted from Google's Gemini agent guidance):
 - **Ask or act:** run low-risk read-only steps (search, read, tests) with the information you have. Ask the Owner only when the answer changes scope, risk, or a step that is hard to undo.
+- **Map before briefing:** grep all downstream callers/consumers of shared state or helper contracts before designing changes or briefing subagents, and preserve still-open follow-ups when rewriting `HANDOFF.md`.
 - **Failures:** test the most likely cause first, then the alternatives. Retry a transient error at most twice. For any other error change the approach; never repeat the same failed call.
 - **Finish:** check every stated requirement before reporting, and support each claim with `path:line` or command output.
 

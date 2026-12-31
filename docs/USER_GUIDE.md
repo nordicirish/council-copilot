@@ -113,6 +113,8 @@ If any detail on a recorded buy or sell needs correcting (shares, fill price, fe
 - **Watchlist:** sits beside **Portfolio health & trim plan** and shows each watched stock's live USD price and Day % (click a symbol to open its chart); use **Scan watchlist** to force a fresh signal check.
 - **Portfolio health & trim plan:** which strategies suit the current market, active risk guards, trim sizes, how much of your risk each holding carries (explained below), which two move most alike, and your decision backtest hit rate (automatically refreshed when you open the Portfolio tab).
 
+  **What the hit rate counts, and why a buy may be missing.** The backtest compares the Council's calls with the S&P 500 over five trading days. A buy is counted from the price at the time only if it reads as "buy now". A buy that waits for something (a breakout, a close, a pullback) is saved but not counted, even if that happens later. A buy with a price limit counts only if the price was already within the limit. Buys with unclear wording, "watch" calls and "do not buy" calls are also saved but not counted. Sell and trim calls are counted as before, including those with a condition. A met condition never means that you or the app traded.
+
 **Where Your Risk Is** (information only; it never changes a rule, stop or position size):
 - **Beta**: how much a stock has tended to move for each 1% move of the S&P 500, over about six months. The line above the table gives the same for all your holdings together, without cash.
 - **From high**: the latest daily close compared with the highest close of the past year.

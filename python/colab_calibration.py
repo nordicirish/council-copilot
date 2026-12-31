@@ -30,6 +30,11 @@ except ImportError:
     from python.persistence import get_persistence_service
 
 try:
+    from decision_backtester import unscored_record_class
+except ImportError:
+    from python.decision_backtester import unscored_record_class
+
+try:
     from colab_workers.quant_scout_worker import infer_sector_for_ticker, is_excluded_non_stock_ticker
     from colab_workers.walk_forward_worker import evaluate_proposal_gate, rule_deltas_improve_baseline
     from colab_workers.sec_nlp_worker import LLM_REVIEW_FLAGS, LLM_SUMMARY_MAX_CHARS
@@ -409,9 +414,11 @@ def export_colab_bundle(
 
     decision_log_summary: List[Dict[str, Any]] = []
     try:
-        for entry in (eff_service.get_decision_log() or [])[-100:]:
-            if not isinstance(entry, dict):
-                continue
+        entries = [
+            e for e in (eff_service.get_decision_log() or [])
+            if isinstance(e, dict) and unscored_record_class(e) is None
+        ]
+        for entry in entries[-100:]:
             decision_log_summary.append({
                 "ticker": entry.get("ticker"),
                 "action_proposed": entry.get("action_proposed"),

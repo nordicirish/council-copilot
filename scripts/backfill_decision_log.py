@@ -43,6 +43,7 @@ from decision_backtester import (  # noqa: E402
     _NON_TICKER_LABELS,
     _parse_entry_date,
     extract_chat_recommendations,
+    unscored_record_class,
 )
 
 BACKFILL_SOURCE = "backfill_session_transcript"
@@ -135,6 +136,7 @@ def build_backfill(rows: list, known_tickers: set) -> list:
                 found.append({
                     "ticker": reco["ticker"], "action": reco["action"], "price": None,
                     "agreement_score_sa": None, "evidence": reco["text"][:200], "level": reco["level"],
+                    "price_terms": {k: reco[k] for k in ("price_condition", "levels", "trigger_op") if reco.get(k)},
                 })
         for d in found:
             key = (dt.date().isoformat(), d["ticker"], d["action"])
@@ -178,7 +180,7 @@ def main(argv=None) -> int:
     known = _known_tickers()
     for r in rows:  # tickers that already appear in scorable rows are known too
         t = str(r.get("ticker") or "").upper()
-        if t and t not in _NON_TICKER_LABELS:
+        if t and t not in _NON_TICKER_LABELS and unscored_record_class(r) is None:
             known.add(t)
 
     plan = build_backfill(rows, known)
@@ -221,6 +223,7 @@ def main(argv=None) -> int:
                 "price": d.get("price"),
                 "level": d.get("level"),
                 "agreement_score_sa": d.get("agreement_score_sa"),
+                **(d.get("price_terms") or {}),
             },
             "transcript_text": f"[Backfilled from {len(d['sources'])} SESSION turn(s)] {d['evidence']}",
             "timestamp": d["timestamp"],

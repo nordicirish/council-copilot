@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from zoneinfo import ZoneInfo
 
 ALERT_OUTCOME = "ALERT_FIRED"
+UNRESOLVED_OUTCOME = "UNRESOLVED"
 MAX_DECISIONS = 10
 MAX_TRADES = 10
 MAX_ARMED_ALERTS = 25
@@ -57,9 +58,18 @@ def _pick(row: Any, fields: Iterable[str]) -> Dict[str, Any]:
     return {k: row[k] for k in fields if row.get(k) not in (None, "")}
 
 
+def _votes(row: Any) -> Mapping[str, Any]:
+    return row["votes"] if isinstance(row.get("votes"), collections.abc.Mapping) else {}
+
+
 def council_decisions(decision_log: Any) -> List[Any]:
-    """Decision-log rows that are decisions. Fired alerts share the table and would crowd them out."""
-    return [r for r in _rows(decision_log) if str(r.get("decision_outcome") or "").upper() != ALERT_OUTCOME]
+    """Decision-log rows that are decisions. Fired alerts and unscored notes (votes.record_class: watch, do not
+    buy, unreadable) share the table and would crowd them out."""
+    return [
+        r for r in _rows(decision_log)
+        if str(r.get("decision_outcome") or "").upper() not in (ALERT_OUTCOME, UNRESOLVED_OUTCOME)
+        and not _votes(r).get("record_class")
+    ]
 
 
 def recent_decisions(decision_log: Any, limit: int = MAX_DECISIONS) -> List[Dict[str, Any]]:
@@ -69,6 +79,9 @@ def recent_decisions(decision_log: Any, limit: int = MAX_DECISIONS) -> List[Dict
     for row in rows[-limit:]:
         entry = _pick(row, ("id", "ticker", "action_proposed", "decision_outcome", "trigger_context"))
         entry["timestamp_utc"] = row.get("timestamp_utc") or row.get("timestamp")
+        condition = _votes(row).get("price_condition")
+        if condition in ("CONDITIONAL", "LIMIT", "UNCLEAR") and row.get("action_proposed") in ("BUY", "ADD", "ACCUMULATE"):
+            entry["price_condition"] = condition  # otherwise a buy that is still waiting reads as a plain buy
         out.append(entry)
     return out
 

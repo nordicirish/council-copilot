@@ -149,9 +149,13 @@ try:
         extract_agreement_score,
         diagnose_agreement_score_payload,
         extract_agreement_score_with_status,
+        BUY_SIDE_ACTIONS,
+        SELL_SIDE_ACTIONS,
+        evaluate_price_condition,
         extract_chat_recommendations,
         infer_alert_action,
         summarize_rotation_alert_backtest,
+        waiting_buy_reason,
     )
     from improvement_proposals import (
         IMPROVEMENT_STORE,
@@ -182,9 +186,13 @@ except ImportError:
         extract_agreement_score,
         diagnose_agreement_score_payload,
         extract_agreement_score_with_status,
+        BUY_SIDE_ACTIONS,
+        SELL_SIDE_ACTIONS,
+        evaluate_price_condition,
         extract_chat_recommendations,
         infer_alert_action,
         summarize_rotation_alert_backtest,
+        waiting_buy_reason,
     )
     from python.improvement_proposals import (
         IMPROVEMENT_STORE,
@@ -1032,6 +1040,41 @@ def _extract_contemporaneous_regime(
     return meta
 
 
+def _reco_condition_fields(reco: Dict[str, Any], spot: Optional[float], evaluated_at: str) -> Dict[str, Any]:
+    """The price terms a recommendation states and whether they held at the decision-time quote."""
+    fields: Dict[str, Any] = {}
+    if reco.get("action_raw") and reco["action_raw"] != reco["action"]:
+        fields["action_raw"] = redact_secrets(reco["action_raw"])
+    if reco.get("levels"):
+        fields["levels"] = dict(reco["levels"])
+    if reco.get("trigger_op"):
+        fields["trigger_op"] = reco["trigger_op"]
+    if reco.get("text_truncated"):
+        fields["text_truncated"] = True
+    if reco.get("price_condition"):
+        fields["price_condition"] = reco["price_condition"]
+        fields["trigger_state"] = evaluate_price_condition(reco, spot)
+        fields["trigger_evaluated_at_utc"] = evaluated_at
+    return fields
+
+
+def _active_veto_fields(precomputed_analytics: Optional[Any]) -> Dict[str, Any]:
+    """Hard vetoes active when a buy was recommended. Empty when analytics were unavailable (unknown, not clear).
+
+    An active veto is not proof that it applies to this ticker: rule exemptions are not checked here.
+    """
+    if not isinstance(precomputed_analytics, collections.abc.Mapping) or "global_vetoes" not in precomputed_analytics:
+        return {}
+    vetoes = [
+        v for v in precomputed_analytics.get("global_vetoes") or []
+        if isinstance(v, collections.abc.Mapping) and not _is_informational_macro_warning(v)
+    ]
+    fields: Dict[str, Any] = {"active_vetoes": [str(v.get("rule_id") or "UNKNOWN")[:40] for v in vetoes[:5]]}
+    if vetoes:
+        fields["veto_reason"] = str(vetoes[0].get("reason") or "")[:160]
+    return fields
+
+
 def _log_chat_recommendations(
     response_text: str,
     turn_id: str,
@@ -1042,8 +1085,14 @@ def _log_chat_recommendations(
     live_state: Optional[Any] = None,
     snapshot_fingerprint: Optional[str] = None,
     capture_stats: Optional[Dict[str, Any]] = None,
+    halted: bool = False,
 ) -> int:
-    """Appends one decision_log row per `[ACTION] TICKER ... $price` recommendation in a Council reply.
+    """Appends one decision_log row per ticker called in a Council reply and returns how many readable calls
+    were logged (a buy that was not immediate is one of them, but the backtest does not score it).
+
+    WATCH, "do not buy" and unreadable calls are kept as unscored rows (`votes.record_class`), written after
+    the scorable ones so they can never block them. A ticker gets one row; its other calls go in
+    `votes.other_actions`. A recorded trigger state says whether a price term held, never that a trade was made.
 
     Persists every valid, parsed per-ticker recommendation regardless of S_A status (`VALID`,
     `MISSING`, or `INVALID`). `agreement_score_sa` is stored ONLY when status is `VALID` (never
@@ -1055,8 +1104,11 @@ def _log_chat_recommendations(
     or initiating new market-data requests).
     """
     conflicts: List[Dict[str, Any]] = []
+    unscored: List[Dict[str, Any]] = []
     try:
-        recos = extract_chat_recommendations(response_text, known_tickers or None, conflicts_out=conflicts)
+        recos = extract_chat_recommendations(
+            response_text, known_tickers or None, conflicts_out=conflicts, unscored_out=unscored
+        )
     except Exception as e:
         framework.log(f"[System Warning] Recommendation extraction failed: {redact_secrets(str(e))}")
         return 0
@@ -1067,7 +1119,7 @@ def _log_chat_recommendations(
             f"({' + '.join(c['actions'])}) in the same session (amendment A-1)."
         )
     parsed_count = len(recos)
-    if not recos:
+    if not recos and not unscored:
         if isinstance(capture_stats, dict):
             capture_stats.update({
                 "parsed_count": 0,
@@ -1102,12 +1154,33 @@ def _log_chat_recommendations(
             f"[System] Council reply S_A status={agreement_sa_status}{sa_diag}; logging "
             f"{len(recos)} recommendation(s) without agreement_score_sa."
         )
-    recos = list({r["ticker"]: r for r in reversed(recos)}.values())[::-1]
+    # The chat card keeps showing only plainly worded calls, one per ticker, as it did before.
+    card_recos = list({
+        r["ticker"]: r for r in reversed(recos) if r["action"] != "ACCUMULATE" and r["action_raw"] == r["action"]
+    }.values())[::-1]
     from datetime import datetime as _dt, timezone as _tz
     ts = _dt.now(_tz.utc).isoformat()
     snapshot_view = _market_only_snapshot_view(live_state)
     obs_by_ticker = _live_spot_observations(live_state=snapshot_view)
     spy_obs = obs_by_ticker.get("SPY")
+
+    def _waits(reco: Dict[str, Any]) -> bool:
+        spot = (obs_by_ticker.get(reco["ticker"]) or {}).get("price")
+        return waiting_buy_reason(reco["action"], reco.get("price_condition"), evaluate_price_condition(reco, spot)) is not None
+
+    calls_by_ticker: Dict[str, List[Dict[str, Any]]] = {}
+    for r in recos:
+        calls_by_ticker.setdefault(r["ticker"], []).append(r)
+    # First call wins, unless it is a buy that is not immediate beside a call that stands now.
+    recos = [next((r for r in calls if not _waits(r)), calls[0]) for calls in calls_by_ticker.values()]
+    for u in unscored:
+        calls_by_ticker.setdefault(u["ticker"], []).append(u)
+    primary = {r["ticker"]: r for r in recos}
+    unscored = [
+        u for u in unscored
+        if u["record_class"] != "WAITING_BUY" and primary.setdefault(u["ticker"], u) is u
+    ]
+    veto_fields = _active_veto_fields(precomputed_analytics)
     regime_meta = _extract_contemporaneous_regime(precomputed_analytics, spy_obs=spy_obs)
     plain_analytics = (
         {"regime": dict(precomputed_analytics["regime"])}
@@ -1115,35 +1188,51 @@ def _log_chat_recommendations(
         and isinstance(precomputed_analytics.get("regime"), collections.abc.Mapping)
         else None
     )
-    logged = 0
-    try:
-        service = get_persistence_service()
-        for reco in recos:
-            stock_obs = obs_by_ticker.get(reco["ticker"])
-            spot = stock_obs["price"] if stock_obs else None
-            votes: Dict[str, Any] = {
-                "source": "chat_recommendation",
-                "price": spot,
-                "level": reco["level"],
-                "agreement_score_status": agreement_sa_status,
-            }
-            if agreement_sa_status == "VALID" and agreement_sa is not None:
-                votes["agreement_score_sa"] = agreement_sa
-                if agreement_basis is not None:
-                    votes["agreement_score_basis"] = agreement_basis
-            if regime_meta:
-                votes.update(regime_meta)
-            if stock_obs is not None:
-                votes["price_validity"] = stock_obs["price_validity"]
-                votes["price_freshness"] = stock_obs["freshness"]
-                if stock_obs["observation_time"] is not None:
-                    votes["price_observed_at_utc"] = stock_obs["observation_time"]
-            if spy_obs is not None:
-                votes["spy_price"] = spy_obs["price"]
-                votes["spy_price_validity"] = spy_obs["price_validity"]
-                votes["spy_freshness"] = spy_obs["freshness"]
-                if spy_obs["observation_time"] is not None:
-                    votes["spy_observed_at_utc"] = spy_obs["observation_time"]
+
+    def _build_row(reco: Dict[str, Any]) -> Dict[str, Any]:
+        record_class = reco.get("record_class")
+        stock_obs = obs_by_ticker.get(reco["ticker"])
+        spot = stock_obs["price"] if stock_obs else None
+        votes: Dict[str, Any] = {
+            "source": "chat_recommendation",
+            "price": spot,
+            "level": reco["level"],
+            "agreement_score_status": agreement_sa_status,
+        }
+        if agreement_sa_status == "VALID" and agreement_sa is not None:
+            votes["agreement_score_sa"] = agreement_sa
+            if agreement_basis is not None:
+                votes["agreement_score_basis"] = agreement_basis
+        if regime_meta:
+            votes.update(regime_meta)
+        if stock_obs is not None:
+            votes["price_validity"] = stock_obs["price_validity"]
+            votes["price_freshness"] = stock_obs["freshness"]
+            if stock_obs["observation_time"] is not None:
+                votes["price_observed_at_utc"] = stock_obs["observation_time"]
+        if spy_obs is not None:
+            votes["spy_price"] = spy_obs["price"]
+            votes["spy_price_validity"] = spy_obs["price_validity"]
+            votes["spy_freshness"] = spy_obs["freshness"]
+            if spy_obs["observation_time"] is not None:
+                votes["spy_observed_at_utc"] = spy_obs["observation_time"]
+        votes.update(_reco_condition_fields(reco, spot, ts))
+        if reco["action"] in BUY_SIDE_ACTIONS:
+            votes.update(veto_fields)
+        if halted:
+            votes["council_halted"] = True
+        others = [
+            {"action": o["action"], **_reco_condition_fields(o, spot, ts),
+             **(veto_fields if o["action"] in BUY_SIDE_ACTIONS else {})}
+            for o in calls_by_ticker[reco["ticker"]] if o is not reco
+        ]
+        if others:
+            votes["other_actions"] = others[:5]
+        if record_class:
+            votes["record_class"] = record_class
+            if reco.get("unresolved_reason"):
+                votes["unresolved_reason"] = reco["unresolved_reason"]
+        else:
             try:
                 votes["market_evidence"] = build_market_evidence_snapshot(
                     decision_timestamp_utc=ts,
@@ -1159,18 +1248,35 @@ def _log_chat_recommendations(
                     f"[System Warning] Market evidence snapshot skipped for {reco['ticker']}: "
                     f"{redact_secrets(str(ev_err))}"
                 )
-            service.append_decision_log({
-                "session_id": turn_id,
-                "ticker": reco["ticker"],
-                "action_proposed": reco["action"],
-                "decision_outcome": "RECOMMENDED",
-                # price = live spot at decision time (backtest entry); level = stop/limit the bullet cites
-                "votes": votes,
-                "transcript_text": reco["text"],
-                "timestamp": ts,
-                "price": spot,
-            })
-            logged += 1
+        return {
+            "session_id": turn_id,
+            "ticker": reco["ticker"],
+            "action_proposed": reco["action"],
+            "decision_outcome": "UNRESOLVED" if record_class == "UNRESOLVED" else "RECOMMENDED",
+            # price = live spot at decision time (backtest entry); level = stop/limit the bullet cites
+            "votes": votes,
+            "transcript_text": redact_secrets(reco["text"]),
+            "timestamp": ts,
+            "price": spot,
+        }
+
+    logged = 0
+    unscored_logged = 0
+    failures: List[str] = []
+    try:
+        service = get_persistence_service()
+        for reco in recos + unscored:  # scorable calls first
+            try:
+                service.append_decision_log(_build_row(reco))
+            except PermissionError:
+                raise
+            except Exception as e:
+                failures.append(f"{reco['ticker']}: {redact_secrets(str(e))}")
+                continue
+            if reco.get("record_class"):
+                unscored_logged += 1
+            else:
+                logged += 1
     except PermissionError:
         raise
     except Exception as e:
@@ -1187,17 +1293,33 @@ def _log_chat_recommendations(
                     "level": r.get("level"),
                     "text": r.get("text"),
                 }
-                for r in recos
+                for r in card_recos
             ],
             "deduped_count": len(recos),
             "logged_count": logged,
+            "unscored_logged_count": unscored_logged,
+            "failed_count": len(failures),
+            # The price and side each buy or sell call acts on, so an alert armed from this reply can name its call.
+            "acted_levels": {
+                (r["ticker"], Decimal(r["levels"][role]), op): r["action"]
+                for r in recos if r["action"] in BUY_SIDE_ACTIONS | SELL_SIDE_ACTIONS
+                for role, op in (
+                    ("limit", "<=" if r["action"] in BUY_SIDE_ACTIONS else ">="), ("trigger", r.get("trigger_op")),
+                ) if op and role in r["levels"]
+            },
             "agreement_score_available": agreement_sa_status == "VALID",
             "agreement_score_status": agreement_sa_status,
             "agreement_score_sa": agreement_sa if agreement_sa_status == "VALID" else None,
             "agreement_score_basis": agreement_basis if agreement_sa_status == "VALID" else None,
         })
     if logged:
-        framework.log(f"[System] Logged {logged} per-ticker recommendation(s) to decision_log for backtesting.")
+        framework.log(f"[System] Logged {logged} per-ticker recommendation(s) to decision_log.")
+    if failures:
+        framework.log(
+            f"[System Warning] {len(failures)} of {len(recos) + len(unscored)} recommendation(s) not logged; first: {failures[0]}"
+        )
+    if unscored_logged:
+        framework.log(f"[System] Kept {unscored_logged} watch, do-not-buy or unclear call(s) in decision_log, not scored.")
     return logged
 
 
@@ -1667,6 +1789,9 @@ def _log_alert_event(event: Dict[str, Any]) -> bool:
         votes["spy_freshness"] = spy_freshness
     if spy_observed_at_utc:
         votes["spy_observed_at_utc"] = spy_observed_at_utc
+    for key in ("armed_by_session_id", "recommended_action"):
+        if event.get(key):
+            votes[key] = str(event[key])
     if event.get("news_category"):
         votes["news_category"] = str(event.get("news_category"))
     if event.get("direction"):
@@ -2460,6 +2585,7 @@ def chat_endpoint(req: ChatRequest):
                 live_state=live_state,
                 snapshot_fingerprint=snapshot_fp,
                 capture_stats=reco_capture_stats,
+                halted=bool(payload_result is not None and payload_result.get("state") == "skipped"),
             )
 
             # Reconcile active mandate alerts & auto-arm key-level triggers (never from halted/vetoed turns)
@@ -2531,6 +2657,8 @@ def chat_endpoint(req: ChatRequest):
                             extracted_triggers,
                             source="council",
                             replace_source=False,
+                            armed_by_session_id=turn_id,
+                            recommended_actions=reco_capture_stats.get("acted_levels"),
                         )
                         armed_list = arm_res.get("armed", [])
                         if armed_list:
