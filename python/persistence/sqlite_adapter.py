@@ -1773,6 +1773,7 @@ class SqlitePersistenceAdapter(PersistenceAdapter):
                 recs = uow.decision_log.list_decisions(limit=eff_limit)
                 return [
                     {
+                        "id": r.id,
                         "session_id": r.session_id,
                         "ticker": r.ticker,
                         "action_proposed": r.action_proposed,

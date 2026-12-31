@@ -70,6 +70,123 @@ const API = {
         },
         coverage: { total_days: 2, eod_count: 1, backfilled_count: 1, has_live_today: false },
     },
+    '/api/analytics/entry_planner': {
+        status: 'ready',
+        basis: 'advisory_live_opportunity_review_not_execution_or_hit_rate',
+        as_of_utc: '2026-12-30T15:30:00Z',
+        market_status: 'OPEN',
+        quote_mode: 'LIVE_RTH',
+        watch_sessions: 20,
+        context: {
+            regime: 'BULL_QUIET',
+            vix: 15.2,
+            global_vetoes: [],
+            blocking_veto_count: 0,
+            new_buy_limits: { size_cap: 1.0, binding_rule: null, blocked_setups: [] },
+            macro_shield_active: false,
+            macro_next_event: 'CPI',
+            macro_hours_away: 72.0,
+            unallocated_cash_eur: 1000.0,
+            unallocated_cash_usd: 1097.7,
+            eurusd_rate: 1.0977,
+            nordea_level: 1,
+            nordea_round_trip_pct: 1.13,
+        },
+        summary: {
+            total_candidates: 6,
+            by_state: {
+                TRIGGER_CONFIRMED: 1,
+                TRIGGER_REACHED_UNCONFIRMED: 1,
+                TRIGGER_NOT_REACHED: 1,
+                POTENTIALLY_STALE: 1,
+                INVALIDATED: 1,
+                DATA_INSUFFICIENT_OR_STALE: 1,
+            },
+            blocked_by_gate_count: 1,
+            capped_count: 0,
+            already_entered_count: 0,
+            held_beside_another_call: 0,
+            repeats_left_out: 0,
+        },
+        candidates: [
+            {
+                plan_key: 'id:101', decision_id: 101, decided_date: '2026-12-20', age_calendar_days: 10,
+                ticker: 'ACME', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: true,
+                raw_levels: { price_at_call: 124.5, trigger: 130, stop: 118, target: 154 }, split_factor: 1.0,
+                adjusted_levels: { price_at_call: 124.5, trigger: 130, stop: 118, target: 154 },
+                waiting_buy_outcome: 'PRICE_REACHED', resolved_date: '2026-12-22', reached_price_adj: 131.0,
+                stop_level_crossed_before_reach: true, quote_mode: 'LIVE_RTH',
+                live_quote: { price: 131.5, price_validity: 'VALID', freshness: 'CURRENT', observation_time: '2026-12-30T15:30:00Z', price_source: 'BATCH_QUOTE' },
+                planner_state: 'TRIGGER_CONFIRMED', reason_codes: ['PRICE_REACHED'],
+                advisory_warnings: ['STOP_LEVEL_CROSSED_BEFORE_REACH'],
+                gate_overlay: { status: 'CLEAR', active_gates: [], size_cap: 1.0, sec_dilution_status: 'CLEAR', implied_spread_status: 'UNAVAILABLE', exemption_check_required: false },
+                drift: { vs_call: { delta_pct: 5.62 }, vs_trigger: { anchor: 130, delta_usd: 1.5, delta_pct: 1.15 }, vs_reached: { delta_pct: 0.38 }, cap_breached: false },
+                risk_reward: { risk_usd: 13.5, risk_pct: 10.27, stop_atr_mult: 1.35, reward_usd: 22.5, reward_pct: 17.11, rr_curr: 1.67, rr_net: 1.49, rr_orig: 2.0, rr_delta: -0.33, rr_status: 'OK', friction_round_trip_pct: 1.13, breakeven_price_usd: 132.99 },
+                regime_diff: { decision_regime: 'BULL_QUIET', current_regime: 'BULL_QUIET', decision_vix: 15.0, current_vix: 15.2 },
+                portfolio_context: { held: false, weight_pct: null, sector: 'Tech', sector_weight_pct: 12.0, merton_display_limit_pct: 14.0, pending_proposal: false, already_entered_in_journal: false },
+                plain_summary: 'Spot $131.50 is +1.15% vs $130.00 trigger. Advisory: stop was crossed pre-reach.',
+            },
+            {
+                plan_key: 'id:102', decision_id: 102, decided_date: '2026-12-28', age_calendar_days: 2,
+                ticker: 'WAITX', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: true,
+                raw_levels: { trigger: 50, stop: 46 }, split_factor: 1.0, adjusted_levels: { trigger: 50, stop: 46 },
+                waiting_buy_outcome: 'STILL_WATCHING', quote_mode: 'LIVE_RTH',
+                live_quote: { price: 50.5, freshness: 'CURRENT', observation_time: '2026-12-30T15:30:00Z' },
+                planner_state: 'TRIGGER_REACHED_UNCONFIRMED', reason_codes: ['NEEDS_CLOSE_OPEN_SESSION'], advisory_warnings: [],
+                gate_overlay: { status: 'CLEAR', active_gates: [], implied_spread_status: 'UNAVAILABLE' },
+                drift: { vs_trigger: { anchor: 50, delta_pct: 1.0 } },
+                risk_reward: { risk_pct: 8.91, rr_status: 'NO_TARGET_STATED' },
+                regime_diff: {}, portfolio_context: { held: false },
+                plain_summary: 'Spot $50.50 touched $50.00 trigger; awaiting close confirmation. No target stated.',
+            },
+            {
+                plan_key: 'id:103', decision_id: 103, decided_date: '2026-12-29', age_calendar_days: 1,
+                ticker: 'NVDA', action: 'ADD', price_condition: 'LIMIT', trigger_op: '<=', needs_close: false,
+                raw_levels: { limit: 115, target: 140 }, split_factor: 1.0, adjusted_levels: { limit: 115, target: 140 },
+                waiting_buy_outcome: 'STILL_WATCHING', quote_mode: 'LIVE_RTH',
+                live_quote: { price: 120.0, freshness: 'CURRENT', observation_time: '2026-12-30T15:30:00Z' },
+                planner_state: 'TRIGGER_NOT_REACHED', reason_codes: ['AWAITING_PRICE_CONDITION'], advisory_warnings: [],
+                gate_overlay: { status: 'BLOCKED_BY_GATE', active_gates: [{ rule_id: 'ENH_72', severity: 'BLOCK', reason: 'VIX > 20' }], exemption_check_required: true, implied_spread_status: 'UNAVAILABLE' },
+                drift: { vs_limit: { anchor: 115, delta_pct: 4.35 } },
+                risk_reward: { reward_pct: 16.67, rr_status: 'NO_STOP_STATED' },
+                regime_diff: {}, portfolio_context: { held: true, weight_pct: 8.2 },
+                plain_summary: 'Spot $120.00 above $115.00 limit. Blocked by active risk/entry gate(s).',
+            },
+            {
+                plan_key: 'id:104', decision_id: 104, decided_date: '2026-11-10', age_calendar_days: 50,
+                ticker: 'OLD1', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: false,
+                raw_levels: { trigger: 20, max_price: 22, stop: 18 }, split_factor: 1.0, adjusted_levels: { trigger: 20, max_price: 22, stop: 18 },
+                waiting_buy_outcome: 'NOT_REACHED', quote_mode: 'LIVE_RTH',
+                live_quote: { price: 23.0, freshness: 'CURRENT', observation_time: '2026-12-30T15:30:00Z' },
+                planner_state: 'POTENTIALLY_STALE', reason_codes: ['BEYOND_WATCH_WINDOW', 'PRICE_CAP_EXCEEDED'], advisory_warnings: [],
+                gate_overlay: { status: 'CLEAR', active_gates: [], implied_spread_status: 'UNAVAILABLE' },
+                drift: { cap_breached: true, cap_price: 22 }, risk_reward: { rr_status: 'NO_TARGET_STATED' },
+                regime_diff: {}, portfolio_context: { held: false }, plain_summary: 'Beyond 20-session window.',
+            },
+            {
+                plan_key: 'id:105', decision_id: 105, decided_date: '2026-12-15', age_calendar_days: 15,
+                ticker: 'STOPD', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: false,
+                raw_levels: { trigger: 40, stop: 36 }, split_factor: 1.0, adjusted_levels: { trigger: 40, stop: 36 },
+                waiting_buy_outcome: 'STOP_BEFORE_ENTRY', quote_mode: 'LIVE_RTH',
+                live_quote: { price: 35.0, freshness: 'CURRENT', observation_time: '2026-12-30T15:30:00Z' },
+                planner_state: 'INVALIDATED', reason_codes: ['STOP_BEFORE_ENTRY', 'STOP_BREACHED_LIVE'], advisory_warnings: [],
+                gate_overlay: { status: 'CLEAR', active_gates: [], implied_spread_status: 'UNAVAILABLE' },
+                drift: {}, risk_reward: { rr_status: 'STOP_BREACHED' },
+                regime_diff: {}, portfolio_context: { held: false }, plain_summary: 'Stop breached.',
+            },
+            {
+                plan_key: 'id:106', decision_id: 106, decided_date: '2026-12-12', age_calendar_days: 18,
+                ticker: '<img src=x onerror=alert(1)>', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: false,
+                raw_levels: { trigger: 10 }, split_factor: 1.0, adjusted_levels: { trigger: 10 },
+                waiting_buy_outcome: 'NOT_CHECKABLE', quote_mode: 'UNAVAILABLE',
+                live_quote: { price: null, freshness: 'UNAVAILABLE' },
+                planner_state: 'DATA_INSUFFICIENT_OR_STALE', reason_codes: ['NOT_CHECKABLE', 'UNTRACKED_IN_LIVE_FEED'], advisory_warnings: [],
+                gate_overlay: { status: 'CLEAR', active_gates: [], implied_spread_status: 'UNAVAILABLE' },
+                drift: {}, risk_reward: { rr_status: 'UNAVAILABLE' },
+                regime_diff: {}, portfolio_context: { held: false }, plain_summary: 'Quote unavailable.',
+            },
+        ],
+    },
     '/api/analytics/waiting_buys': {
         status: 'ready',
         basis: 'price_checks_only_not_trades_and_not_part_of_the_hit_rate',
@@ -1015,6 +1132,7 @@ async function main() {
         'action_brief.js',
         'research_digest.js',
         'waiting_buys.js',
+        'entry_planner.js',
         'market_table.js',
         'app.js',
         'sector_rotation.js',
@@ -1029,7 +1147,7 @@ async function main() {
         try { fn(); results.push(`PASS ${name}`); } catch (e) { results.push(`FAIL ${name} - ${e.message}`); }
     };
 
-    check('all fifteen scripts load without errors', () => assert.deepStrictEqual(errors, []));
+    check('all sixteen scripts load without errors', () => assert.deepStrictEqual(errors, []));
     check('modular ownership: extracted modules expose frozen APIs without app.js duplication', () => {
         const appSrc = read(path.join(staticDir, 'app.js'));
         const specs = [
@@ -1080,6 +1198,12 @@ async function main() {
                 ['fetchWaitingBuys', 'renderWaitingBuys', 'renderPortfolioWaitingBuysSummary', 'refreshIfStale', 'getState'],
                 ['fetchWaitingBuys', 'renderWaitingBuys', 'renderPortfolioWaitingBuysSummary'],
                 ['function fetchWaitingBuys(', 'function renderWaitingBuys(', 'function renderPortfolioWaitingBuysSummary(', 'function refreshIfStale('],
+            ],
+            [
+                'EntryPlanner',
+                ['fetchEntryPlanner', 'renderEntryPlanner', 'renderPortfolioEntryPlannerSummary', 'refreshIfStale', 'getState'],
+                ['fetchEntryPlanner', 'renderEntryPlanner', 'renderPortfolioEntryPlannerSummary'],
+                ['function fetchEntryPlanner(', 'function renderEntryPlanner(', 'function renderPortfolioEntryPlannerSummary(', 'function refreshIfStale('],
             ],
             [
                 'MarketTable',
@@ -5333,6 +5457,61 @@ async function main() {
     check('Waiting-Buy Price Checks handles HTTP 503 refresh failure without fabricating data', () => {
         assert(window.document.getElementById('wb-feedback').textContent.includes('Refresh failed (HTTP 503)'), 'stale refresh banner missing on 503');
         assert(window.document.getElementById('wb-meta').textContent.includes('Stale'), 'meta header should show Stale after failed refresh');
+    });
+
+    await window.EntryPlanner.refreshIfStale({ force: true });
+    check('Entry Opportunity Planner renders 6 distinct states, orthogonal gate overlay, XSS escaping, missing target/stop, compact empty, closed market, cross-link, and zero execution buttons', () => {
+        const card = window.document.getElementById('research-entry-planner-card');
+        assert(card && !card.classList.contains('is-empty'), 'populated planner card must expand');
+        assert(!card.querySelector('img'), 'untrusted ticker must be HTML-escaped (no img XSS)');
+        assert(!/BUY NOW|Place Order|Execute Trade|Arm Stop/i.test(card.textContent), 'must never emit BUY NOW or execution/arm labels');
+        assert(card.textContent.includes('Trigger confirmed') && card.textContent.includes('Gate blocked'), 'expected distinct state and gate overlay badges');
+        assert(card.textContent.includes('No target stated') && card.textContent.includes('No stop stated'), 'missing target/stop must render gracefully');
+        assert(card.textContent.includes('Below stop pre-reach'), 'advisory pre-reach stop warning must render');
+        assert(!/\b(?:ENH|MANDATE)_[A-Z0-9_]+/.test(card.textContent), 'Entry Opportunity Planner must never expose internal ENH_*/MANDATE_* rule IDs in visible UI text');
+
+        const jump = window.document.querySelector('#portfolio-entry-planner-summary [data-open-entry-planner-research]');
+        assert(jump, 'Portfolio cross-link should render when >=1 candidate');
+        jump.click();
+        assert.strictEqual(window.document.getElementById('view-research').hidden, false, 'cross-link must reveal Research view');
+
+        const filterPill = window.document.querySelector('#eop-state-pills [data-eop-filter="TRIGGER_NOT_REACHED"]');
+        assert(filterPill, 'expected TRIGGER_NOT_REACHED filter pill');
+        filterPill.click();
+        assert.strictEqual(card.querySelectorAll('article.eop-candidate').length, 1, 'filter should show 1 unreached candidate');
+        window.document.querySelector('[data-eop-clear]').click();
+        assert.strictEqual(card.querySelectorAll('article.eop-candidate').length, 6, 'Clear filters should restore all 6 candidates');
+
+        // Market-closed reference banner
+        const closedPayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));
+        closedPayload.quote_mode = 'MARKET_CLOSED_REFERENCE';
+        window.EntryPlanner.renderEntryPlanner(closedPayload);
+        assert(card.textContent.includes('Market closed — drift and R:R use last close'), 'market-closed banner missing');
+
+        // Empty state collapses card and hides Portfolio cross-link
+        const emptyPayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));
+        emptyPayload.summary.total_candidates = 0;
+        emptyPayload.candidates = [];
+        window.EntryPlanner.renderEntryPlanner(emptyPayload);
+        assert(card.classList.contains('is-empty'), 'empty planner must collapse to 1-line compact state');
+        assert((window.document.getElementById('portfolio-entry-planner-summary')?.textContent || '').trim() === '', 'Portfolio cross-link must hide on 0 candidates');
+    });
+
+    const origEopFetch = window.fetch;
+    window.fetch = async (url) => {
+        if (String(url).includes('/api/analytics/entry_planner')) {
+            return { ok: false, status: 503, json: async () => ({ detail: 'unavailable' }) };
+        }
+        return origEopFetch(url);
+    };
+    try {
+        await window.EntryPlanner.fetchEntryPlanner({ force: true });
+    } finally {
+        window.fetch = origEopFetch;
+    }
+    check('Entry Opportunity Planner handles HTTP 503 without fabricating data', () => {
+        assert(window.document.getElementById('eop-feedback').textContent.includes('HTTP 503'), 'expected HTTP 503 banner');
+        assert(window.document.getElementById('research-entry-planner-card').textContent.includes('Stale') || window.document.getElementById('eop-meta').textContent.includes('Stale'), 'expected Stale indicator on refresh 503');
     });
 
     window.close();

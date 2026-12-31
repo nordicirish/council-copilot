@@ -271,6 +271,9 @@ function setWorkspaceView(view, opts = {}) {
     if ((target === 'portfolio' || target === 'research') && window.WaitingBuys && typeof window.WaitingBuys.refreshIfStale === 'function') {
         window.WaitingBuys.refreshIfStale();
     }
+    if ((target === 'portfolio' || target === 'research') && window.EntryPlanner && typeof window.EntryPlanner.refreshIfStale === 'function') {
+        window.EntryPlanner.refreshIfStale();
+    }
 }
 
 function _setNavBadge(view, count, title) {
@@ -602,6 +605,9 @@ async function init() {
     }
     if (window.WaitingBuys && typeof window.WaitingBuys.refreshIfStale === 'function') {
         window.WaitingBuys.refreshIfStale();
+    }
+    if (window.EntryPlanner && typeof window.EntryPlanner.refreshIfStale === 'function') {
+        window.EntryPlanner.refreshIfStale();
     }
     if (typeof fetchCalibrationStatus === 'function') fetchCalibrationStatus();
     if (typeof fetchColabMcpStatus === 'function') fetchColabMcpStatus();

@@ -1274,6 +1274,45 @@ class TestDecisionLogRetrievalCompleteness(unittest.TestCase):
                         )
         return trading_days
 
+    def test_sqlite_decision_log_returns_stable_row_ids_json_compatible(self):
+        # Stage 4.0: SQLite get_decision_log() exposes stable positive integer row IDs,
+        # while JSON adapter reads remain backward-compatible without requiring "id".
+        base_ts = "2026-12-01T15:00:00+00:00"
+        for i in range(3):
+            self.sqlite_adapter.append_decision_log({
+                "session_id": f"id_sess_{i}",
+                "ticker": "ACME",
+                "action_proposed": "BUY",
+                "decision_outcome": "RECOMMENDED",
+                "votes": {"source": "chat_recommendation"},
+                "transcript_text": f"call {i}",
+                "timestamp": f"2026-12-0{i + 1}T15:00:00+00:00",
+            })
+        sqlite_rows = self.sqlite_adapter.get_decision_log()
+        self.assertEqual(len(sqlite_rows), 3)
+        ids = [r["id"] for r in sqlite_rows]
+        self.assertTrue(all(isinstance(i, int) and not isinstance(i, bool) and i > 0 for i in ids), ids)
+        self.assertEqual(ids, sorted(ids))
+        self.assertEqual(len(set(ids)), 3)
+        tail = self.sqlite_adapter.get_decision_log(limit=1)
+        self.assertEqual(tail[0]["id"], ids[-1])
+
+        os.makedirs(os.path.dirname(self.json_adapter.decision_log_path), exist_ok=True)
+        with open(self.json_adapter.decision_log_path, "w", encoding="utf-8") as f:
+            json.dump([{
+                "session_id": "legacy_json_1",
+                "ticker": "ACME",
+                "action_proposed": "BUY",
+                "decision_outcome": "RECOMMENDED",
+                "votes": {"source": "chat_recommendation"},
+                "transcript_text": "legacy",
+                "timestamp": base_ts,
+            }], f)
+        json_rows = self.json_adapter.get_decision_log()
+        self.assertEqual(len(json_rows), 1)
+        self.assertEqual(json_rows[0]["session_id"], "legacy_json_1")
+        self.assertIsNone(json_rows[0].get("id"))
+
     def test_sqlite_default_retrieval_returns_complete_population_over_1000_records(self):
         self._seed_sqlite_over_1000_rows()
 

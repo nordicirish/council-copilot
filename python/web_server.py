@@ -127,8 +127,9 @@ try:
     import portfolio_performance
     import sell_signal_evaluator
     import waiting_buy_evaluator
+    import entry_planner
 except ImportError:
-    from python import portfolio_performance, sell_signal_evaluator, waiting_buy_evaluator
+    from python import portfolio_performance, sell_signal_evaluator, waiting_buy_evaluator, entry_planner
 from portfolio_proposals import (
     PROPOSAL_STORE,
     ProposalConflictError,
@@ -4230,6 +4231,75 @@ def get_waiting_buys_evaluation(limit: int = 50):
     except Exception as e:
         framework.log(f"[Error] Waiting buy evaluation failed: {redact_secrets(str(e))}")
         return JSONResponse({"status": "error", "detail": "Waiting buy evaluation unavailable"}, status_code=503)
+
+
+@app.get("/api/analytics/entry_planner")
+def get_entry_planner_evaluation(limit: int = 25, include_closed_outcomes: bool = True):
+    """Read-only: post-trigger advisory review of conditional Council buys at current market prices.
+
+    Zero DB/disk/network writes, zero execution/alert arming, never fed to Council or hit rate.
+    """
+    try:
+        service = get_persistence_service()
+        raw_log = service.get_decision_log()
+        live_state, ssot, fx_info, ny_dt = _load_live_analytics_context()
+        bundle = _with_portfolio_risk(ANALYTICS_ENGINE.evaluate(live_state, ssot, fx_info, ny_dt))
+
+        try:
+            trades = service.list_trades(limit=500)
+        except Exception:
+            trades = []
+
+        try:
+            pending_props = PROPOSAL_STORE.list(status="pending")
+        except Exception:
+            pending_props = []
+
+        held_syms = [
+            str(p.get("ticker") or "").strip().upper()
+            for p in (bundle.get("positions") or ())
+            if isinstance(p, dict) and p.get("ticker")
+        ]
+        cand_syms = [
+            str(r.get("ticker") or "").strip().upper()
+            for r in (raw_log or ())
+            if isinstance(r, dict) and r.get("ticker")
+        ]
+        try:
+            sec_status = sector_rotation.get_status(
+                held_tickers=sorted(set(held_syms)),
+                watchlist_tickers=sorted(set(cand_syms)),
+            )
+        except Exception:
+            sec_status = {}
+
+        try:
+            from sec_edgar import DEFAULT_SEC_CACHE_PATH, _read_cache as _read_sec_cache
+        except ImportError:
+            from python.sec_edgar import DEFAULT_SEC_CACHE_PATH, _read_cache as _read_sec_cache
+        try:
+            sec_cache = _read_sec_cache(DEFAULT_SEC_CACHE_PATH)
+        except Exception:
+            sec_cache = {}
+
+        fx_rate = fx_info.get("rate") if isinstance(fx_info, dict) else None
+        result = entry_planner.evaluate_entry_opportunities(
+            raw_log,
+            live_state=live_state,
+            analytics_bundle=bundle,
+            ssot=ssot,
+            fx_rate=fx_rate,
+            trades=trades,
+            pending_proposals=pending_props,
+            sector_status=sec_status,
+            sec_cache=sec_cache,
+            limit=limit,
+            include_closed_outcomes=include_closed_outcomes,
+        )
+        return DecimalJSONResponse(result)
+    except Exception as e:
+        framework.log(f"[Error] Entry opportunity planner failed: {redact_secrets(str(e))}")
+        return JSONResponse({"status": "error", "detail": "Entry opportunity planner unavailable"}, status_code=503)
 
 
 REVIEW_LOG_PROMPT_PATH = "prompts/review_log_prompt.txt"

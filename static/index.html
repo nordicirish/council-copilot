@@ -7,7 +7,7 @@
     <title>Council Copilot</title>
     <meta name="description" content="Council Copilot — Real-time market intelligence and advisory council dashboard">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=20.06">
+    <link rel="stylesheet" href="styles.css?v=20.07">
     <link rel="stylesheet" href="modern_ui.css?v=20.02">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -611,6 +611,7 @@
                                 <span class="empty-msg">Loading portfolio health &amp; signals...</span>
                             </div>
                         </div>
+                        <div id="portfolio-entry-planner-summary"></div>
                         <div id="portfolio-waiting-buys-summary"></div>
                     </div>
                 </div>
@@ -1442,6 +1443,22 @@
                                     <div id="research-sell-signals-summary"></div>
                                 </section>
 
+                                <section id="research-entry-planner-card" class="colab-detail-card eop-card is-empty" aria-label="Entry Opportunity Planner" aria-busy="false">
+                                    <div class="colab-tail-risk-header eop-header-row">
+                                        <div class="wb-header-left">
+                                            <span class="colab-tail-risk-title">🎯 Entry Opportunity Planner</span>
+                                            <span class="rule-ref-tag">Live spot review · No orders placed</span>
+                                        </div>
+                                        <div class="wb-header-right">
+                                            <span id="eop-meta" class="colab-tail-risk-meta">Loading…</span>
+                                            <button type="button" id="eop-refresh-btn" class="glow-btn outline mini">↻ Refresh</button>
+                                        </div>
+                                    </div>
+                                    <p class="eop-basis-note">Compares conditional Council buys against live quote freshness, stated stops/targets, regime vetoes, and portfolio exposure. Advisory review only — never places orders, arms alerts, or enters the Decision Backtest hit rate.</p>
+                                    <div id="eop-feedback"></div>
+                                    <div id="eop-body"><div class="eop-empty-line text-muted">Entry Opportunity Planner has not loaded yet.</div></div>
+                                </section>
+
                                 <section id="research-waiting-buys-card" class="colab-detail-card wb-card" aria-label="Waiting-Buy Price Checks" aria-busy="false">
                                     <div class="colab-tail-risk-header wb-header-row">
                                         <div class="wb-header-left">
@@ -1780,8 +1797,9 @@
     <script src="action_brief.js?v=19.77"></script>
     <script src="research_digest.js?v=19.84"></script>
     <script src="waiting_buys.js?v=1.00"></script>
+    <script src="entry_planner.js?v=1.00"></script>
     <script src="market_table.js?v=19.80"></script>
-    <script src="app.js?v=19.82"></script>
+    <script src="app.js?v=19.83"></script>
     <script src="sector_rotation.js?v=19.75"></script>
     <script src="modern_ui.js?v=18.99"></script>
 </body>
