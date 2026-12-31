@@ -281,11 +281,15 @@ def _check(
             stop_hit = stop is not None and _at_most(bar.close, stop)
         else:
             stop_hit = stop is not None and _at_most(bar.low, stop)
-        if terms.from_above and stop_hit and (hit is None or terms.on_close or _at_most(bar.open, stop)):
+        # On a close-trigger bar, the trigger confirms only at the close, so any stop breach on that bar happened first.
+        if stop_hit and (
+            (terms.on_close and hit is not None)
+            or (terms.from_above and (hit is None or terms.on_close or _at_most(bar.open, stop)))
+        ):
             return {**result, "outcome": "STOP_BEFORE_ENTRY", "resolved_date": dates[pos].isoformat()}, dates[pos], finished
         if hit:
             # Falling to the level and on to the stop has one order. A breakout bar may have hit its stop first.
-            same_day = "NO" if not stop_hit or terms.on_close else "YES" if terms.from_above or hit[1] == "OPEN" else "UNCLEAR"
+            same_day = "NO" if not stop_hit else "YES" if terms.from_above or hit[1] == "OPEN" else "UNCLEAR"
             reached = (pos, hit[0], hit[1], same_day)
             break
         stop_before = stop_before or stop_hit

@@ -184,6 +184,44 @@ class TestStops(WaitingBuyCase):
         self.assertEqual(self.one(_row(levels, ">="), _bars([FLAT, touch, (119, 120, 117, 118)], 30))["stop_after_reach"], "YES")
         self.assertEqual(self.one(_row(levels, ">="), _bars([FLAT, touch], 5))["stop_after_reach"], "NOT_YET")
 
+    def test_close_trigger_breakout_stop_crossed_before_close_is_stop_before_entry(self):
+        levels = {"trigger": "130", "stop": "118"}
+        text = "BUY ACME if it closes above $130, stop $118"
+        bar = (121, 132, 117, 131)
+
+        after_close = self.one(_row(levels, ">=", text=text), _bars([FLAT, bar], 45))
+        self.assertEqual((after_close["outcome"], after_close["resolved_date"]), ("STOP_BEFORE_ENTRY", "2026-06-02"))
+        self.assertNotIn("after_reach", after_close)
+        self.assertNotIn("stop_after_reach", after_close)
+
+        premarket = self.one(_row(levels, ">=", text=text, timestamp_utc=PREMARKET), _bars([bar, FLAT], 45))
+        self.assertEqual((premarket["outcome"], premarket["resolved_date"]), ("STOP_BEFORE_ENTRY", "2026-06-01"))
+
+        intraday = self.one(_row(levels, ">=", text=text, timestamp_utc=INTRADAY), _bars([bar, FLAT], 45))
+        self.assertEqual((intraday["outcome"], intraday["stop_after_reach"]), ("PRICE_REACHED", "NO"))
+
+    def test_close_trigger_breakout_without_stop_breach_reaches_price(self):
+        levels = {"trigger": "130", "stop": "118"}
+        text = "BUY ACME if it closes above $130, stop $118"
+        row = self.one(_row(levels, ">=", text=text), _bars([FLAT, (121, 132, 119, 131)], 45))
+        self.assertEqual((row["outcome"], row["reached_at"], row["reached_price"]), ("PRICE_REACHED", "CLOSE", 131.0))
+        self.assertEqual(row["stop_after_reach"], "NO")
+        self.assertFalse(row["stop_level_crossed_before_reach"])
+
+    def test_intraday_breakout_same_bar_remains_unclear_unlike_close_trigger(self):
+        levels = {"trigger": "130", "stop": "118"}
+        row = self.one(_row(levels, ">="), _bars([FLAT, (121, 132, 117, 131)], 45))
+        self.assertEqual((row["outcome"], row["stop_after_reach"]), ("PRICE_REACHED", "UNCLEAR"))
+
+    def test_close_trigger_dip_stop_ordering_preserved(self):
+        levels = {"trigger": "110", "stop": "105"}
+        text = "BUY ACME if it closes below $110, stop $105"
+        breached = self.one(_row(levels, "<=", text=text), _bars([FLAT, (115, 116, 104, 108)], 45))
+        self.assertEqual((breached["outcome"], breached["resolved_date"]), ("STOP_BEFORE_ENTRY", "2026-06-02"))
+        clean = self.one(_row(levels, "<=", text=text), _bars([FLAT, (115, 116, 106, 108)], 45))
+        self.assertEqual((clean["outcome"], clean["reached_at"], clean["reached_price"]), ("PRICE_REACHED", "CLOSE", 108.0))
+        self.assertEqual(clean["stop_after_reach"], "NO")
+
 
 class TestPriceBasis(WaitingBuyCase):
     def test_exact_touch_survives_a_later_dividend(self):
