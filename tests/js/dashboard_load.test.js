@@ -70,6 +70,102 @@ const API = {
         },
         coverage: { total_days: 2, eod_count: 1, backfilled_count: 1, has_live_today: false },
     },
+    '/api/analytics/waiting_buys': {
+        status: 'ready',
+        basis: 'price_checks_only_not_trades_and_not_part_of_the_hit_rate',
+        prices_through: '2026-12-30',
+        methodology: {
+            watch_sessions: 20,
+            price_reached_basis: 'daily_range_or_open_reaches_the_stated_price_not_proof_of_a_fill',
+            after_reach_basis: 'close_to_close_from_the_session_the_price_was_reached_stock_and_spy_alike',
+            reach_rate_basis: 'only_calls_whose_full_watch_window_has_passed',
+            repeat_policy: 'same_ticker_and_price_terms_count_once_until_the_first_is_resolved',
+            limitation: 'only_the_stated_price_is_checked_and_calls_that_never_reached_it_differ_from_those_that_did',
+        },
+        summary: {
+            waiting_buys: 9,
+            by_outcome: {
+                PRICE_REACHED: 1,
+                NOT_REACHED: 1,
+                STOP_BEFORE_ENTRY: 1,
+                STILL_WATCHING: 1,
+                DECISION_DAY_UNCLEAR: 1,
+                ALREADY_MET: 1,
+                INVALIDATED_AT_CALL: 1,
+                NOT_CHECKABLE: 1,
+                NO_PRICE_HISTORY: 1,
+            },
+            not_checkable_reasons: { NEEDS_MORE_THAN_PRICE: 1 },
+            repeats_left_out: 2,
+            held_beside_another_call: 1,
+            finished_count: 3,
+            finished_reached_count: 1,
+            finished_reached_within_5_sessions: 1,
+            sample_is_small: true,
+            reach_rate_pct: null,
+            median_vs_spy_20d_after_reach_pct: null,
+            median_20d_since_call_reached_pct: null,
+            median_20d_since_call_not_reached_pct: null,
+        },
+        rows: [
+            {
+                id: 101, decided_date: '2026-11-10', resolved_date: '2026-11-12', ticker: 'ACME', action: 'BUY',
+                price_condition: 'CONDITIONAL', needs_close: true, trigger_op: '>=',
+                levels: { trigger: '130', stop: '118' }, price_at_call: 124.5,
+                outcome: 'PRICE_REACHED', reason: null, sessions_to_reach: 2, reached_at: 'CLOSE', reached_price: 131.0,
+                stop_after_reach: 'NO', stop_level_crossed_before_reach: true,
+                since_call_pct: { '5d': 5.2, '20d': 8.4 },
+                after_reach: {
+                    '5d': { stock_pct: 2.1, vs_spy_pct: 1.4, from_reached_price_pct: 1.8 },
+                    '20d': null,
+                },
+            },
+            {
+                id: 102, decided_date: '2026-12-20', ticker: 'NVDA', action: 'ADD',
+                price_condition: 'LIMIT', needs_close: false, trigger_op: '<=',
+                levels: { limit: '115' }, price_at_call: 121.0,
+                outcome: 'STILL_WATCHING', reason: null, since_call_pct: { '5d': -1.2, '20d': null },
+            },
+            {
+                id: 103, decided_date: '2026-11-05', resolved_date: '2026-12-03', ticker: 'AMD', action: 'BUY',
+                price_condition: 'CONDITIONAL', needs_close: false, trigger_op: '>=',
+                levels: { trigger: '160' }, price_at_call: 145.0,
+                outcome: 'NOT_REACHED', reason: null, since_call_pct: { '5d': -2.0, '20d': -3.5 },
+            },
+            {
+                id: 104, decided_date: '2026-11-04', resolved_date: '2026-11-06', ticker: 'GOOG', action: 'BUY',
+                price_condition: 'CONDITIONAL', needs_close: true, trigger_op: '>=',
+                levels: { trigger: '180', stop: '168' }, price_at_call: 174.0,
+                outcome: 'STOP_BEFORE_ENTRY', reason: null, since_call_pct: { '5d': -4.1, '20d': -2.0 },
+            },
+            {
+                id: 105, decided_date: '2026-11-03', ticker: 'MSFT', action: 'ACCUMULATE',
+                price_condition: 'LIMIT', levels: { limit: '410' }, price_at_call: 408.0,
+                outcome: 'ALREADY_MET', reason: null,
+            },
+            {
+                id: 106, decided_date: '2026-11-02', ticker: 'META', action: 'BUY',
+                price_condition: 'CONDITIONAL', levels: { trigger: '520', stop: '500' }, price_at_call: 495.0,
+                outcome: 'INVALIDATED_AT_CALL', reason: null,
+            },
+            {
+                id: 107, decided_date: '2026-11-01', ticker: 'UMAC', action: 'BUY',
+                price_condition: 'CONDITIONAL', needs_close: false, trigger_op: '>=',
+                levels: { trigger: '12' }, price_at_call: 11.4,
+                outcome: 'DECISION_DAY_UNCLEAR', reason: null, since_call_pct: { '5d': 0.5, '20d': null },
+            },
+            {
+                id: 108, decided_date: '2026-10-31', ticker: '<img src=x onerror=alert(1)>', action: 'BUY',
+                price_condition: 'CONDITIONAL', levels: { trigger: '50' }, price_at_call: 48.0,
+                outcome: 'NOT_CHECKABLE', reason: 'NEEDS_MORE_THAN_PRICE',
+            },
+            {
+                id: 109, decided_date: '2026-10-30', ticker: 'OLDX', action: 'BUY',
+                price_condition: 'LIMIT', levels: { limit: '25' }, price_at_call: 28.0,
+                outcome: 'NO_PRICE_HISTORY', reason: null,
+            },
+        ],
+    },
     '/api/analytics/sell_signals': {
         status: 'ready',
         source_filter: 'ALL',
@@ -918,6 +1014,7 @@ async function main() {
         'macro_analytics.js',
         'action_brief.js',
         'research_digest.js',
+        'waiting_buys.js',
         'market_table.js',
         'app.js',
         'sector_rotation.js',
@@ -932,7 +1029,7 @@ async function main() {
         try { fn(); results.push(`PASS ${name}`); } catch (e) { results.push(`FAIL ${name} - ${e.message}`); }
     };
 
-    check('all fourteen scripts load without errors', () => assert.deepStrictEqual(errors, []));
+    check('all fifteen scripts load without errors', () => assert.deepStrictEqual(errors, []));
     check('modular ownership: extracted modules expose frozen APIs without app.js duplication', () => {
         const appSrc = read(path.join(staticDir, 'app.js'));
         const specs = [
@@ -977,6 +1074,12 @@ async function main() {
                 ['isExpanded', 'renderActionBrief', 'briefActionClick', 'showStockIdeas'],
                 ['renderActionBrief', 'showStockIdeas'],
                 ['function _briefActionClick(', 'function renderActionBrief(', 'function showStockIdeas('],
+            ],
+            [
+                'WaitingBuys',
+                ['fetchWaitingBuys', 'renderWaitingBuys', 'renderPortfolioWaitingBuysSummary', 'refreshIfStale', 'getState'],
+                ['fetchWaitingBuys', 'renderWaitingBuys', 'renderPortfolioWaitingBuysSummary'],
+                ['function fetchWaitingBuys(', 'function renderWaitingBuys(', 'function renderPortfolioWaitingBuysSummary(', 'function refreshIfStale('],
             ],
             [
                 'MarketTable',
@@ -5133,6 +5236,103 @@ async function main() {
         // Research Decision Backtest summary link exists
         const resLink = window.document.querySelector('#research-sell-signals-summary [data-open-sell-signals-portfolio]');
         assert(resLink, 'expected Research Decision Backtest jump button to Portfolio Sell vs Holding');
+    });
+
+    await window.WaitingBuys.refreshIfStale({ force: true });
+    check('Waiting-Buy Price Checks renders all 9 distinct outcomes, small-sample guard, drill-down, filters, sorting, cross-link, XSS escaping, and empty state', () => {
+        const card = window.document.getElementById('research-waiting-buys-card');
+        const tbody = window.document.getElementById('wb-tbody');
+        assert(card && tbody, 'waiting buys card and table body must exist');
+        assert(card.textContent.includes('not proof of an order, fill, or realised return'), 'basis disclaimer missing');
+        assert(card.textContent.includes('Small sample (3 / 20 finished calls)'), 'small-sample caution banner missing');
+        assert((window.document.getElementById('wb-kpi-rate-main')?.textContent || '').includes('— (3/20)'), 'reach rate must stay hidden below 20 finished calls');
+        assert((window.document.getElementById('wb-kpi-spy-main')?.textContent || '').includes('— (<20)'), 'median vs SPY must stay hidden below 20');
+        assert((window.document.getElementById('wb-kpi-limits-main')?.textContent || '').trim() === '3', 'expected 3 limited outcomes (uncheckable + day unclear + no bars)');
+
+        // All 9 outcome pills + All must exist distinctly
+        const pillBtns = Array.from(window.document.querySelectorAll('#wb-outcome-pills button[data-wb-outcome]'));
+        assert.strictEqual(pillBtns.length, 10, `expected All + 9 outcome pills, got ${pillBtns.length}`);
+        const keys = new Set(pillBtns.map((b) => b.dataset.wbOutcome));
+        for (const k of ['ALL', 'PRICE_REACHED', 'STILL_WATCHING', 'NOT_REACHED', 'STOP_BEFORE_ENTRY', 'ALREADY_MET', 'INVALIDATED_AT_CALL', 'DECISION_DAY_UNCLEAR', 'NOT_CHECKABLE', 'NO_PRICE_HISTORY']) {
+            assert(keys.has(k), `missing outcome pill ${k}`);
+        }
+
+        // XSS escaping check
+        assert(!tbody.querySelector('img'), 'untrusted ticker must be HTML-escaped (no img XSS)');
+        assert(tbody.textContent.includes('Below stop pre-reach'), 'pre-reach stop chip missing');
+        assert(tbody.textContent.includes('Pending'), 'null 20d after-reach horizon should display Pending');
+
+        // Separate from Decision Backtest hit rate
+        const btBody = window.document.getElementById('research-decision-backtest-card');
+        assert(btBody && !btBody.contains(card), 'waiting buys card must be a separate sibling of Decision Backtest');
+
+        // Portfolio cross-link exists and jumps to Research
+        const jumpBtn = window.document.querySelector('#portfolio-waiting-buys-summary [data-open-waiting-buys-research]');
+        assert(jumpBtn, 'expected Portfolio cross-link button to Waiting Buys in Research');
+        jumpBtn.click();
+        assert.strictEqual(window.document.getElementById('view-research').hidden, false, 'jump button must reveal Research view');
+
+        // Filter pill + Clear filters
+        const ncPill = window.document.querySelector('#wb-outcome-pills [data-wb-outcome="NOT_CHECKABLE"]');
+        ncPill.click();
+        assert.strictEqual(tbody.querySelectorAll('tr.wb-row').length, 1, 'NOT_CHECKABLE filter should show 1 row');
+        assert(tbody.textContent.includes('Needs > price'), 'expected plain-English NOT_CHECKABLE reason');
+        window.document.getElementById('wb-clear-filters-btn').click();
+        assert.strictEqual(tbody.querySelectorAll('tr.wb-row').length, 9, 'Clear filters should restore all 9 rows');
+
+        // Drill-down disclosure shows from_reached_price_pct
+        const expandBtn = window.document.querySelector('#wb-tbody button[data-wb-toggle^="id:101:"]');
+        assert(expandBtn, 'expected expand button on ACME row');
+        expandBtn.click();
+        const detailRow = window.document.querySelector('#wb-tbody tr.wb-detail-row');
+        assert(detailRow && detailRow.textContent.includes('+1.80%'), 'expanded drill-down must display from_reached_price_pct');
+        assert(detailRow.textContent.includes('Not realised P&L'), 'drill-down must include non-realised disclaimer');
+
+        // Sorting sets aria-sort on active column only
+        const tickerSort = window.document.querySelector('#wb-table button[data-wb-sort="ticker"]');
+        tickerSort.click();
+        const sortedTh = Array.from(window.document.querySelectorAll('#wb-table thead th[aria-sort]'));
+        assert(sortedTh.length === 1 && sortedTh[0].contains(tickerSort), 'expected aria-sort on active waiting-buy header only');
+
+        // >=20 finished sample renders rate & medians without caution banner
+        const largePayload = JSON.parse(JSON.stringify(API['/api/analytics/waiting_buys']));
+        largePayload.summary.finished_count = 24;
+        largePayload.summary.finished_reached_count = 15;
+        largePayload.summary.sample_is_small = false;
+        largePayload.summary.reach_rate_pct = 62.5;
+        largePayload.summary.median_vs_spy_20d_after_reach_pct = 3.25;
+        largePayload.summary.median_20d_since_call_reached_pct = 6.1;
+        largePayload.summary.median_20d_since_call_not_reached_pct = -1.4;
+        window.WaitingBuys.renderWaitingBuys(largePayload);
+        assert((window.document.getElementById('wb-kpi-rate-main')?.textContent || '').includes('62.5%'), 'expected 62.5% reach rate for >=20 sample');
+        assert((window.document.getElementById('wb-kpi-spy-main')?.textContent || '').includes('+3.25%'), 'expected +3.25% median vs SPY');
+        assert((window.document.getElementById('wb-sample-caution')?.textContent || '').trim() === '', 'caution banner should hide when >=20');
+
+        // Empty state
+        const emptyPayload = JSON.parse(JSON.stringify(API['/api/analytics/waiting_buys']));
+        emptyPayload.summary.waiting_buys = 0;
+        emptyPayload.summary.finished_count = 0;
+        emptyPayload.rows = [];
+        window.WaitingBuys.renderWaitingBuys(emptyPayload);
+        assert(tbody.textContent.includes('No conditional or limit buy calls logged yet'), 'empty state message missing');
+    });
+
+    // HTTP 503 refresh failure keeps last snapshot and marks stale
+    const origWbFetch = window.fetch;
+    window.fetch = async (url) => {
+        if (String(url).includes('/api/analytics/waiting_buys')) {
+            return { ok: false, status: 503, json: async () => ({ detail: 'unavailable' }) };
+        }
+        return origWbFetch(url);
+    };
+    try {
+        await window.WaitingBuys.fetchWaitingBuys({ force: true });
+    } finally {
+        window.fetch = origWbFetch;
+    }
+    check('Waiting-Buy Price Checks handles HTTP 503 refresh failure without fabricating data', () => {
+        assert(window.document.getElementById('wb-feedback').textContent.includes('Refresh failed (HTTP 503)'), 'stale refresh banner missing on 503');
+        assert(window.document.getElementById('wb-meta').textContent.includes('Stale'), 'meta header should show Stale after failed refresh');
     });
 
     window.close();

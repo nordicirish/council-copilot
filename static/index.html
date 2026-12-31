@@ -7,7 +7,7 @@
     <title>Council Copilot</title>
     <meta name="description" content="Council Copilot — Real-time market intelligence and advisory council dashboard">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=20.05">
+    <link rel="stylesheet" href="styles.css?v=20.06">
     <link rel="stylesheet" href="modern_ui.css?v=20.02">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -611,6 +611,7 @@
                                 <span class="empty-msg">Loading portfolio health &amp; signals...</span>
                             </div>
                         </div>
+                        <div id="portfolio-waiting-buys-summary"></div>
                     </div>
                 </div>
 
@@ -1440,6 +1441,80 @@
                                     <div id="research-decision-backtest-body"><span class="empty-msg">Backtest awaiting logged trades</span></div>
                                     <div id="research-sell-signals-summary"></div>
                                 </section>
+
+                                <section id="research-waiting-buys-card" class="colab-detail-card wb-card" aria-label="Waiting-Buy Price Checks" aria-busy="false">
+                                    <div class="colab-tail-risk-header wb-header-row">
+                                        <div class="wb-header-left">
+                                            <span class="colab-tail-risk-title">⏳ Waiting-Buy Price Checks</span>
+                                            <span class="rule-ref-tag">Price checks only · Not in hit rate</span>
+                                        </div>
+                                        <div class="wb-header-right">
+                                            <span id="wb-meta" class="colab-tail-risk-meta">Daily bars through — · 20-session window</span>
+                                            <button type="button" id="wb-refresh-btn" class="glow-btn outline mini">↻ Refresh</button>
+                                        </div>
+                                    </div>
+                                    <p class="wb-basis-note">Checks daily OHLC bars to see whether price later reached the Council's stated level — not proof of an order, fill, or realised return. Kept separate from the Decision Backtest hit rate.</p>
+                                    <div id="wb-feedback"></div>
+                                    <div id="wb-sample-caution"></div>
+                                    <div class="perf-kpi-strip wb-kpi-strip" aria-label="Waiting-buy price check summary">
+                                        <div class="portfolio-kpi-item">
+                                            <span class="portfolio-kpi-label">Waiting-buy calls</span>
+                                            <strong id="wb-kpi-total-main" class="portfolio-kpi-main">—</strong>
+                                            <span id="wb-kpi-total-sub" class="portfolio-kpi-sub">—</span>
+                                        </div>
+                                        <div class="portfolio-kpi-item">
+                                            <span class="portfolio-kpi-label">Finished reach rate</span>
+                                            <strong id="wb-kpi-rate-main" class="portfolio-kpi-main">—</strong>
+                                            <span id="wb-kpi-rate-sub" class="portfolio-kpi-sub">—</span>
+                                        </div>
+                                        <div class="portfolio-kpi-item">
+                                            <span class="portfolio-kpi-label">20d vs SPY after reach</span>
+                                            <strong id="wb-kpi-spy-main" class="portfolio-kpi-main">—</strong>
+                                            <span id="wb-kpi-spy-sub" class="portfolio-kpi-sub">—</span>
+                                        </div>
+                                        <div class="portfolio-kpi-item">
+                                            <span class="portfolio-kpi-label">20d since call (reached / not)</span>
+                                            <strong id="wb-kpi-since-main" class="portfolio-kpi-main">—</strong>
+                                            <span id="wb-kpi-since-sub" class="portfolio-kpi-sub">—</span>
+                                        </div>
+                                        <div class="portfolio-kpi-item">
+                                            <span class="portfolio-kpi-label">Checkability &amp; limits</span>
+                                            <strong id="wb-kpi-limits-main" class="portfolio-kpi-main">—</strong>
+                                            <span id="wb-kpi-limits-sub" class="portfolio-kpi-sub">—</span>
+                                        </div>
+                                    </div>
+                                    <div id="wb-accounting" class="quant-bt-disclaimer wb-accounting"></div>
+                                    <details id="wb-methodology-details" class="quant-bt-details wb-methodology-details">
+                                        <summary>Methodology &amp; uncheckable breakdown</summary>
+                                        <div id="wb-methodology-body"><span class="empty-msg">Methodology details will appear once data loads.</span></div>
+                                    </details>
+                                    <div class="wb-filter-bar">
+                                        <input type="search" id="wb-search-input" class="table-search-input wb-search-input" placeholder="Filter ticker or reason…" aria-label="Filter waiting buys by ticker or reason">
+                                        <span id="wb-row-count" class="card-hint" aria-live="polite">—</span>
+                                        <button type="button" id="wb-clear-filters-btn" class="glow-btn outline mini" hidden>Clear filters</button>
+                                    </div>
+                                    <div id="wb-outcome-pills" class="table-view-toggle wb-outcome-pills" role="group" aria-label="Filter waiting buys by outcome"></div>
+                                    <div id="wb-sort-status" class="sr-only" role="status" aria-live="polite"></div>
+                                    <div class="positions-table-wrap wb-table-wrap" tabindex="0" role="region" aria-label="Waiting-buy price checks">
+                                        <table class="positions-table wb-table" id="wb-table">
+                                            <thead>
+                                                <tr>
+                                                    <th scope="col" aria-sort="descending"><button type="button" class="pos-sort-btn" data-wb-sort="decided_date" aria-description="Sortable">Call date</button></th>
+                                                    <th scope="col"><button type="button" class="pos-sort-btn" data-wb-sort="ticker" aria-description="Sortable">Ticker / Call</button></th>
+                                                    <th scope="col">Stated level(s)</th>
+                                                    <th scope="col"><button type="button" class="pos-sort-btn" data-wb-sort="outcome" aria-description="Sortable">Outcome</button></th>
+                                                    <th scope="col">Stop check</th>
+                                                    <th scope="col" class="num" title="Hypothetical stock move vs SPY over 5 trading days after price was reached (close to close)"><button type="button" class="pos-sort-btn" data-wb-sort="after_5d" aria-description="Sortable">After reach 5d</button></th>
+                                                    <th scope="col" class="num" title="Hypothetical stock move vs SPY over 20 trading days after price was reached (close to close)"><button type="button" class="pos-sort-btn" data-wb-sort="after_20d" aria-description="Sortable">After reach 20d</button></th>
+                                                    <th scope="col" class="num" title="Hypothetical 20d move from the call-time price, with 5d below"><button type="button" class="pos-sort-btn" data-wb-sort="since_20d" aria-description="Sortable">Since call</button></th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="wb-tbody">
+                                                <tr><td colspan="8" class="empty-msg">Waiting-buy price checks have not loaded yet.</td></tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </section>
                                 </div>
                             </div>
                         </div>
@@ -1704,8 +1779,9 @@
     <script src="macro_analytics.js?v=19.76"></script>
     <script src="action_brief.js?v=19.77"></script>
     <script src="research_digest.js?v=19.84"></script>
+    <script src="waiting_buys.js?v=1.00"></script>
     <script src="market_table.js?v=19.80"></script>
-    <script src="app.js?v=19.81"></script>
+    <script src="app.js?v=19.82"></script>
     <script src="sector_rotation.js?v=19.75"></script>
     <script src="modern_ui.js?v=18.99"></script>
 </body>

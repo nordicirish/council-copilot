@@ -21,7 +21,7 @@ class TestDashboardScripts(unittest.TestCase):
         with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
             html = f.read()
         order = re.findall(
-            r'<script src="(portfolio|alerts_monitor|positions_analytics|portfolio_performance|execution_ticket|stock_inspector|watchlist_scout|macro_analytics|action_brief|research_digest|market_table|app|sector_rotation|modern_ui)\.js\?v=',
+            r'<script src="(portfolio|alerts_monitor|positions_analytics|portfolio_performance|execution_ticket|stock_inspector|watchlist_scout|macro_analytics|action_brief|research_digest|waiting_buys|market_table|app|sector_rotation|modern_ui)\.js\?v=',
             html,
         )
         self.assertEqual(
@@ -37,6 +37,7 @@ class TestDashboardScripts(unittest.TestCase):
                 "macro_analytics",
                 "action_brief",
                 "research_digest",
+                "waiting_buys",
                 "market_table",
                 "app",
                 "sector_rotation",
@@ -167,6 +168,18 @@ class TestDashboardScripts(unittest.TestCase):
                 "function fetchSellSignalEvaluation(",
                 "function renderSellSignalEvaluation(",
                 "function renderResearchSellSignalsSummary(",
+            ),
+        )
+
+    def test_waiting_buys_module_extracted(self):
+        self._assert_module_extracted(
+            "waiting_buys.js",
+            "WaitingBuys",
+            (
+                "function fetchWaitingBuys(",
+                "function renderWaitingBuys(",
+                "function renderPortfolioWaitingBuysSummary(",
+                "function refreshIfStale(",
             ),
         )
 

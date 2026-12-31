@@ -8,8 +8,9 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
-### Feature: Waiting buys check (`python/waiting_buy_evaluator.py`, `python/web_server.py`)
-- New read-only `GET /api/analytics/waiting_buys` (`limit` default 50, max 200) checks whether a waiting Council buy's price was reached within 20 trading days, whether a stated stop was crossed, and how the stock moved afterwards vs `SPY`. No dashboard card yet.
+### Feature: Waiting buys check (`python/waiting_buy_evaluator.py`, `python/web_server.py`, `static/waiting_buys.js`, `static/index.html`, `static/styles.css`, `static/app.js`)
+- Dashboard integration (Phase 3): added the read-only **Waiting-Buy Price Checks** card (`static/waiting_buys.js?v=1.00`, `styles.css?v=20.06`, `app.js?v=19.82`) in **Research** immediately after Decision Backtest, plus a lightweight summary cross-link in **Portfolio → Portfolio health & trim plan**. Keeps all 9 outcomes distinct with colorblind-safe badges, shows explicit `NOT_CHECKABLE` reasons and methodology disclosures, hides reach rate and 20d medians until 20 finished calls complete, supports filtering, sorting, and inline row drill-down (including `from_reached_price_pct`), handles loading/empty/partial/HTTP 503/stale-refresh states cleanly, and never mixes into the Decision Backtest hit rate or implies orders/fills/realised P&L.
+- New read-only `GET /api/analytics/waiting_buys` (`limit` default 50, max 200) checks whether a waiting Council buy's price was reached within 20 trading days, whether a stated stop was crossed, and how the stock moved afterwards vs `SPY`.
 - "Price reached" comes from daily bars and never means an order was filled or a trade made. The results are not part of the hit rate and are not sent to the Council.
 - Calls that need more than a price (such as volume, earnings or confirmation) are listed as not checkable. The overall reach rate and medians stay empty until there are 20 results to base them on.
 - Only calls saved with the new price terms can be checked, so the report fills as new Council replies are saved.
