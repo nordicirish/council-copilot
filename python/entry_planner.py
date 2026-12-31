@@ -41,12 +41,12 @@ try:
     from decision_backtester import (
         BUY_SIDE_ACTIONS,
         SELL_SIDE_ACTIONS,
-        _default_history_provider,
         _entry_timestamp,
         _extract_action_from_entry,
         _extract_ticker_from_entry,
         _flatten_decision_entries,
         _is_alert_decision_entry,
+        _lookup_cached_history as cached_history_provider,
         _parse_entry_datetime_ny,
         _parse_positive_decimal,
         _safe_float,
@@ -77,12 +77,12 @@ except ImportError:
     from python.decision_backtester import (
         BUY_SIDE_ACTIONS,
         SELL_SIDE_ACTIONS,
-        _default_history_provider,
         _entry_timestamp,
         _extract_action_from_entry,
         _extract_ticker_from_entry,
         _flatten_decision_entries,
         _is_alert_decision_entry,
+        _lookup_cached_history as cached_history_provider,
         _parse_entry_datetime_ny,
         _parse_positive_decimal,
         _safe_float,
@@ -239,8 +239,11 @@ def _compute_split_factor(
     - Never applies dividend ratios.
     - Fails closed (`None, "PRICE_BASIS_UNCLEAR"`) when `"Adj Close"` is present alongside
       post-decision splits because adjusted-vs-raw basis cannot be proven unambiguously.
+    - Fails closed (`None, "NO_PRICE_HISTORY"`) without history back to the decision, since a split could be missed.
     """
-    if df is None or getattr(df, "empty", True) or decided_date is None:
+    if df is None or getattr(df, "empty", True):
+        return None, "NO_PRICE_HISTORY"
+    if decided_date is None:
         return _ONE, None
     cols = getattr(df, "columns", ())
     dates, raw_splits = _extract_unfiltered_dates_and_splits(df)
@@ -248,7 +251,7 @@ def _compute_split_factor(
         return _ONE, None
     decision_pos = bisect_right(dates, decided_date) - 1
     if decision_pos < 0:
-        return _ONE, None
+        return None, "NO_PRICE_HISTORY"
     factor = _ONE
     has_split = False
     for raw in raw_splits[decision_pos + 1:]:
@@ -412,7 +415,8 @@ def _compute_drift(
 
     caps = [adj_levels[k] for k in ("limit", "max_price") if adj_levels.get(k) is not None]
     high_cap = min(caps) if caps else None
-    cap_breached = bool(spot is not None and high_cap is not None and spot > high_cap)
+    # None means unknown (no stated cap, or no quote), which is not the same as "not breached".
+    cap_breached = (spot > high_cap) if (spot is not None and high_cap is not None) else None
     over_cap_pct = _q2(((spot - high_cap) / high_cap) * _HUNDRED) if (cap_breached and high_cap and spot) else None
 
     return {
@@ -425,6 +429,20 @@ def _compute_drift(
         "cap_breached": cap_breached,
         "over_cap_pct": over_cap_pct,
     }
+
+
+def _cap_applies(cap_price: Optional[Decimal], breakout_price: Optional[Decimal], wb_outcome: str) -> Optional[bool]:
+    """Whether the stated cap is an entry ceiling for this call right now.
+
+    A pullback / LIMIT buy waits for the price to fall to its limit, so trading above it is normal until the limit
+    has been reached. None when no comparable cap is known, when it is not known whether a pullback was reached, or
+    when the cap is below the breakout ("above $130, then limit $125"), which is a later limit and not a maximum.
+    """
+    if cap_price is None or (breakout_price is not None and cap_price < breakout_price):
+        return None
+    if breakout_price is not None or wb_outcome in ("PRICE_REACHED", "ALREADY_MET"):
+        return True
+    return None if wb_outcome in _UNCHECKABLE_WB_OUTCOMES else False
 
 
 def _compute_risk_reward(
@@ -528,6 +546,7 @@ def _build_plain_summary(
     adj_levels: Mapping[str, Optional[Decimal]],
     portfolio_ctx: Mapping[str, Any],
     advisory_warnings: Sequence[str],
+    levels_comparable: bool = True,
 ) -> str:
     parts: List[str] = []
     if spot is None or quote_mode == "UNAVAILABLE":
@@ -541,8 +560,10 @@ def _build_plain_summary(
             parts.append(f"{px_lbl} ${spot:.2f} is {sign}{drift_trig['delta_pct']}% vs ${drift_trig['anchor']:.2f} {anchor_name}.")
         else:
             parts.append(f"{px_lbl} ${spot:.2f}.")
-        if drift.get("cap_breached") and drift.get("cap_price") is not None:
+        if drift.get("cap_applies") and drift.get("cap_breached"):
             parts.append(f"Above stated max ${drift['cap_price']:.2f}.")
+    if not levels_comparable:
+        parts.append("Stated prices not compared: price history or split basis is unavailable.")
 
     if state == "INVALIDATED":
         parts.append("Setup structurally invalidated — do not treat as active.")
@@ -558,7 +579,7 @@ def _build_plain_summary(
             parts.append(f"Stop ${adj_levels['stop']:.2f} (−{abs(rr['risk_pct'])}%).")
         else:
             parts.append(f"At or below stop ${adj_levels['stop']:.2f}.")
-    elif adj_levels.get("stop") is None:
+    elif adj_levels.get("stop") is None and levels_comparable:
         parts.append("No stop stated.")
 
     if rr.get("rr_status") == "NO_TARGET_STATED":
@@ -809,7 +830,8 @@ def evaluate_entry_opportunities(
         d_iso = decided.date().isoformat() if decided else ""
         fallback_buckets.setdefault((d_iso, t, a), []).append(e)
 
-    provider = history_provider or _default_history_provider
+    # Cache-only by default: a miss is reported as missing data and never fetched.
+    provider = history_provider or cached_history_provider
     hist_cache: Dict[str, Any] = {}
 
     def _get_hist(sym: str) -> Any:
@@ -820,7 +842,8 @@ def evaluate_entry_opportunities(
     # Reuse waiting_buy_evaluator untouched for daily-bar outcome + repeat collapsing
     wb = evaluate_waiting_buys(raw_list, history_provider=_get_hist, limit=WB_MAX_ROWS)
     wb_rows = list(wb.get("rows") or [])
-    spy_closes = daily_closes(_get_hist(MARKET_TICKER), LOOKBACK_SESSIONS)
+    spy_closes = daily_closes(_get_hist(MARKET_TICKER), LOOKBACK_SESSIONS) if wb_rows else None
+    benchmark_status = "NOT_REQUIRED" if not wb_rows else ("UNAVAILABLE" if spy_closes is None else "AVAILABLE")
 
     candidates: List[Dict[str, Any]] = []
     mode_counts: Dict[str, int] = {"LIVE_RTH": 0, "EXTENDED_HOURS": 0, "MARKET_CLOSED_REFERENCE": 0, "UNAVAILABLE": 0}
@@ -872,6 +895,10 @@ def evaluate_entry_opportunities(
         leg_rate, rt_pct_floor = _round_trip_leg_rate(ticker, nordea_level)
         drift = _compute_drift(spot, adj_levels, reached_adj, atr_14)
         rr = _compute_risk_reward(spot, adj_levels, atr_14, leg_rate, rt_pct_floor)
+        if split_factor is None:
+            rr["rr_status"] = "UNAVAILABLE"  # the stop and target may be stated, but are not comparable
+        if quote_mode == "UNAVAILABLE":
+            drift["cap_breached"] = drift["over_cap_pct"] = None
 
         # Superseding calls on the same ticker after this call (including NEGATED_BUY)
         superseded_neg = False
@@ -902,11 +929,13 @@ def evaluate_entry_opportunities(
         if wb_row.get("stop_level_crossed_before_reach") is True:
             advisory_warnings.append("STOP_LEVEL_CROSSED_BEFORE_REACH")
 
-        # Only enforce cap_breached on capped breakouts (trigger_op == ">=") or already-reached/met setups;
-        # unreached LIMIT / dip-buy calls naturally trade above their waiting limit while STILL_WATCHING.
         is_reached_or_met = wb_outcome in ("PRICE_REACHED", "ALREADY_MET")
-        is_unreached_pullback = (wb_outcome == "STILL_WATCHING" and low_adj is None)
-        cap_applies = (not is_unreached_pullback) and bool(drift["cap_breached"])
+        # The one cap decision: the summary and the dashboard read it from `drift` instead of repeating it.
+        drift["cap_applies"] = _cap_applies(drift["cap_price"], low_adj, wb_outcome)
+        cap_exceeded = bool(drift["cap_applies"] and drift["cap_breached"])
+        # Only an "already met" call relies on this check: the other outcomes already account for missing history.
+        if split_err == "NO_PRICE_HISTORY" and wb_outcome != "ALREADY_MET":
+            split_err = None
         live_stop_breach = bool(adj_levels["stop"] is not None and spot is not None and spot <= adj_levels["stop"])
         # Owner decision: pre-reach breakout stop crossings stay advisory, never permanent INVALIDATED.
         live_stop_invalidates = live_stop_breach and (is_reached_or_met or trigger_op != ">=")
@@ -960,7 +989,7 @@ def evaluate_entry_opportunities(
                 reason_codes.append("NEEDS_CLOSE_OPEN_SESSION")
         elif (
             wb_outcome == "NOT_REACHED"
-            or cap_applies
+            or cap_exceeded
             or regime_diff["regime_changed"]
             or bool(votes.get("council_halted"))
             or superseded_buy
@@ -973,7 +1002,7 @@ def evaluate_entry_opportunities(
             state = "POTENTIALLY_STALE"
             if wb_outcome == "NOT_REACHED":
                 reason_codes.append("BEYOND_WATCH_WINDOW")
-            if cap_applies:
+            if cap_exceeded:
                 reason_codes.append("PRICE_CAP_EXCEEDED")
             if regime_diff["regime_changed"]:
                 reason_codes.append("REGIME_CHANGED")
@@ -1100,7 +1129,8 @@ def evaluate_entry_opportunities(
         adj_out_levels = {k: (_q4(v) if v is not None else None) for k, v in adj_levels.items()}
 
         plain_summary = _build_plain_summary(
-            ticker, state, quote_mode, spot, drift, rr, gate_overlay, adj_levels, portfolio_ctx, advisory_warnings
+            ticker, state, quote_mode, spot, drift, rr, gate_overlay, adj_levels, portfolio_ctx, advisory_warnings,
+            levels_comparable=split_factor is not None,
         )
 
         candidates.append({
@@ -1191,6 +1221,7 @@ def evaluate_entry_opportunities(
             "eurusd_rate": _q4(fx_dec),
             "nordea_level": nordea_level,
             "nordea_round_trip_pct": default_us_rt_pct,
+            "benchmark_history_status": benchmark_status,
         },
         "summary": summary,
         "candidates": visible[:eff_limit],

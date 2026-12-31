@@ -225,7 +225,7 @@
         if (drift.vs_trigger && drift.vs_trigger.delta_pct != null) driftParts.push(`vs Trigger ${_eopSignedPct(drift.vs_trigger.delta_pct, 1, false)}`);
         else if (drift.vs_limit && drift.vs_limit.delta_pct != null) driftParts.push(`vs Limit ${_eopSignedPct(drift.vs_limit.delta_pct, 1, false)}`);
         if (drift.vs_reached && drift.vs_reached.delta_pct != null) driftParts.push(`vs Reach ${_eopSignedPct(drift.vs_reached.delta_pct, 1, false)}`);
-        const capWarn = drift.cap_breached && drift.cap_price != null
+        const capWarn = drift.cap_applies === true && drift.cap_breached === true && drift.cap_price != null
             ? `<span class="eop-chip-warn">⚠ Above max ${_eopMoney(drift.cap_price)}</span>`
             : '';
 
@@ -244,6 +244,9 @@
                 stopMain = '<span class="text-muted">Stop stated</span>';
                 stopSub = `Stop ${_eopMoney(lv.stop)}`;
             }
+        } else if (rawLv.stop != null) {
+            stopMain = '<span class="text-muted">Stop not compared</span>';
+            stopSub = 'Price basis unavailable';
         }
 
         let upsideMain = '<span class="text-muted">No target stated</span>';
@@ -264,6 +267,9 @@
             } else {
                 upsideSub = `T1 ${_eopMoney(lv.target)} · ${rr.rr_status === 'NO_STOP_STATED' ? 'no stop' : 'R:R unavailable'}`;
             }
+        } else if (lv.target == null && rawLv.target != null) {
+            upsideMain = '<span class="text-muted">Target not compared</span>';
+            upsideSub = 'Price basis unavailable';
         } else if (spotVal === null) {
             upsideMain = '<span class="text-muted">—</span>';
             upsideSub = lv.target != null ? `T1 ${_eopMoney(lv.target)}` : 'No target stated';
@@ -277,7 +283,7 @@
             : '';
         const mertonTxt = pf.merton_display_limit_pct != null
             ? `Display limit ${pf.merton_display_limit_pct}%`
-            : 'No display limit';
+            : 'Display limit unavailable';
         const propChip = pf.pending_proposal ? '<span class="eop-chip-info">Pending proposal</span>' : '';
 
         const advChips = adv
@@ -286,12 +292,14 @@
             .join('');
 
         const activeGatesHtml = Array.isArray(gate.active_gates) && gate.active_gates.length
-            ? `<ul class="eop-audit-list">${gate.active_gates.map((g) => `<li><strong>${_eopEsc(_eopFriendlyRule(g.rule_id))} (${_eopEsc(g.severity)}):</strong> ${_eopEsc(g.reason)}</li>`).join('')}</ul>`
+            ? `<ul class="eop-audit-list">${gate.active_gates.map((g) => `<li><strong>${_eopEsc(_eopFriendlyRule(g.rule_id))} (${_eopEsc(g.severity)}):</strong> ${_eopEsc(_stripRuleIds(g.reason))}</li>`).join('')}</ul>`
             : '<p class="eop-audit-copy text-muted">No active blocking or capping gates reported.</p>';
 
-        const splitTxt = c.split_factor && Number(c.split_factor) !== 1
-            ? `Split factor ÷${_eopEsc(String(c.split_factor))} applied (raw trigger ${_eopEsc(_eopMoney(rawLv.trigger))})`
-            : 'No post-call split detected (1.0000×)';
+        const splitTxt = c.split_factor == null
+            ? 'Not checked (price history or split basis unavailable)'
+            : (Number(c.split_factor) !== 1
+                ? `Split factor ÷${_eopEsc(String(c.split_factor))} applied (raw trigger ${_eopEsc(_eopMoney(rawLv.trigger))})`
+                : 'No post-call split detected (1.0000×)');
 
         const ageChip = c.age_calendar_days != null
             ? `<span class="eop-age-chip">${_eopEsc(String(c.age_calendar_days))}d ago</span>`

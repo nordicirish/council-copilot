@@ -6,9 +6,12 @@ Synthetic fixtures only. Zero network calls, zero disk writes, zero production D
 from __future__ import annotations
 
 import copy
+import builtins
+from contextlib import ExitStack
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import os
+import socket
 import sys
 import unittest
 from unittest.mock import patch
@@ -23,7 +26,9 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(1, _REPO_ROOT)
 
 import broker_fees  # noqa: E402
+import decision_backtester as dbt  # noqa: E402
 import entry_planner as ep  # noqa: E402
+import fetch_stocks  # noqa: E402
 import sec_edgar  # noqa: E402
 import web_server  # noqa: E402
 
@@ -405,7 +410,7 @@ class TestStateMachineAndGates(unittest.TestCase):
                 patch.object(web_server.ANALYTICS_ENGINE, "evaluate", return_value=_analytics()), \
                 patch.object(web_server, "_with_portfolio_risk", side_effect=lambda b: b), \
                 patch.object(web_server.sector_rotation, "get_status", return_value={"ticker_sectors": {}}), \
-                patch.object(ep, "_default_history_provider", return_value=_bars([FLAT, (128, 133, 127, 132)], 10)):
+                patch.dict(fetch_stocks.cache.history, {"ACME": _bars([FLAT, (128, 133, 127, 132)], 10), "SPY": _bars([(500,) * 4], 10)}, clear=True):
             ok = client.get("/api/analytics/entry_planner?limit=10")
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.json()["basis"], "advisory_live_opportunity_review_not_execution_or_hit_rate")
@@ -417,6 +422,233 @@ class TestStateMachineAndGates(unittest.TestCase):
             err = client.get("/api/analytics/entry_planner")
         self.assertEqual(err.status_code, 503)
         self.assertNotIn("secret db detail", err.text)
+
+
+class TestCapApplies(unittest.TestCase):
+    """`drift.cap_applies` is the single decision behind the summary, the chip and PRICE_CAP_EXCEEDED."""
+
+    LIMIT_ROW = dict(op=None, spot="125", condition="LIMIT", text="BUY ACME limit $115, stop $105")
+
+    def _limit(self, bars, price):
+        row = _call_row({"limit": "115", "stop": "105"}, **self.LIMIT_ROW)
+        return _run(row, bars_map={"ACME": bars, "SPY": _bars([(500,) * 4], 40)},
+                    live_state=_live_state([_live_row(price=price)]))["candidates"][0]
+
+    def test_unreached_limit_above_its_limit_is_not_a_cap_breach(self):
+        c = self._limit(_bars([(125, 126, 124, 125)], 5), 125.0)
+        self.assertEqual(c["planner_state"], "TRIGGER_NOT_REACHED")
+        self.assertIs(c["drift"]["cap_applies"], False)
+        self.assertIs(c["drift"]["cap_breached"], True)
+        self.assertNotIn("Above stated max", c["plain_summary"])
+        self.assertIn("vs $115.00 limit", c["plain_summary"])
+
+    def test_unreached_pullback_trigger_stays_not_reached(self):
+        row = _call_row({"trigger": "115", "max_price": "116", "stop": "105"}, op="<=", spot="125",
+                        text="BUY ACME if it falls to $115, max $116, stop $105")
+        c = _run(row, bars_map={"ACME": _bars([(125, 126, 124, 125)], 5), "SPY": _bars([(500,) * 4], 5)},
+                 live_state=_live_state([_live_row(price=125.0)]))["candidates"][0]
+        self.assertEqual(c["planner_state"], "TRIGGER_NOT_REACHED")
+        self.assertIs(c["drift"]["cap_applies"], False)
+        self.assertNotIn("Above stated max", c["plain_summary"])
+
+    def test_expired_unreached_limit_is_stale_by_age_only(self):
+        c = self._limit(_bars([(125, 126, 124, 125)], 40), 125.0)
+        self.assertEqual(c["waiting_buy_outcome"], "NOT_REACHED")
+        self.assertEqual(c["planner_state"], "POTENTIALLY_STALE")
+        self.assertEqual(c["reason_codes"], ["BEYOND_WATCH_WINDOW"])
+        self.assertNotIn("Above stated max", c["plain_summary"])
+
+    def test_applicable_breaches_keep_their_warning(self):
+        capped = _call_row({"trigger": "130", "max_price": "134", "stop": "118", "target": "160"})
+        breakout = _run(capped, live_state=_live_state([_live_row(price=136.0)]))["candidates"][0]
+        reached_limit = self._limit(_bars([(125, 126, 124, 125), (118, 119, 114, 116)], 5), 120.0)
+        for c, cap in ((breakout, "134.00"), (reached_limit, "115.00")):
+            with self.subTest(cap):
+                self.assertIs(c["drift"]["cap_applies"], True)
+                self.assertEqual(c["planner_state"], "POTENTIALLY_STALE")
+                self.assertIn("PRICE_CAP_EXCEEDED", c["reason_codes"])
+                self.assertIn(f"Above stated max ${cap}.", c["plain_summary"])
+
+    def test_missing_cap_or_quote_is_unknown_not_false(self):
+        no_cap = _run(_call_row({"trigger": "130", "stop": "118"}))["candidates"][0]["drift"]
+        self.assertEqual((no_cap["cap_price"], no_cap["cap_applies"], no_cap["cap_breached"]), (None, None, None))
+        no_quote = _run(_call_row({"trigger": "130", "max_price": "134"}), live_state=_live_state([]))["candidates"][0]
+        self.assertEqual((no_quote["drift"]["cap_applies"], no_quote["drift"]["cap_breached"]), (True, None))
+        self.assertNotIn("Above stated max", no_quote["plain_summary"])
+
+    def test_limit_without_history_does_not_claim_a_breach(self):
+        c = self._limit(None, 125.0)
+        self.assertEqual(c["planner_state"], "DATA_INSUFFICIENT_OR_STALE")
+        self.assertIsNone(c["drift"]["cap_applies"])
+        self.assertNotIn("Above stated max", c["plain_summary"])
+
+    def test_unproven_price_basis_makes_no_level_claims(self):
+        live = _live_state([_live_row(price=136.0)])
+        breakout = _call_row({"trigger": "130", "max_price": "134", "stop": "140", "target": "160"})
+        met = _call_row({"trigger": "120", "limit": "120", "stop": "140"}, op="<=", state="CONDITION_MET", text="BUY ACME below $120")
+        late = _bars([FLAT], 10, Stock_Splits={})
+        late.index = late.index + pd.Timedelta(days=28)  # history that starts after the call
+        for name, row, bars in (("breakout", breakout, None), ("met", met, None), ("met, short history", met, late)):
+            with self.subTest(name):
+                c = _run(row, bars_map={"ACME": bars}, live_state=live)["candidates"][0]
+                self.assertEqual(c["planner_state"], "DATA_INSUFFICIENT_OR_STALE")
+                self.assertEqual(c["reason_codes"].count("NO_PRICE_HISTORY"), 1)
+                self.assertEqual((c["split_factor"], c["drift"]["cap_applies"], c["risk_reward"]["rr_status"]), (None, None, "UNAVAILABLE"))
+                self.assertIn("Stated prices not compared", c["plain_summary"])
+                for claim in ("Above stated max", "below stop", "No stop stated", "No target stated"):
+                    self.assertNotIn(claim, c["plain_summary"])
+
+    def test_limit_below_a_breakout_is_not_a_maximum(self):
+        row = _call_row({"trigger": "130", "limit": "125", "stop": "118"}, text="BUY ACME above $130, then limit $125")
+        c = _run(row, live_state=_live_state([_live_row(price=127.0)]))["candidates"][0]
+        self.assertEqual(c["planner_state"], "DATA_INSUFFICIENT_OR_STALE")
+        self.assertIsNone(c["drift"]["cap_applies"])
+        self.assertNotIn("Above stated max", c["plain_summary"])
+
+    def test_unusable_quote_proves_no_breach(self):
+        row = _call_row({"trigger": "130", "max_price": "134"})
+        c = _run(row, live_state=_live_state([_live_row(price=136.0, validity="INVALID")]))["candidates"][0]
+        self.assertEqual(c["quote_mode"], "UNAVAILABLE")
+        self.assertIsNone(c["drift"]["cap_breached"])
+
+
+class TestCacheOnlyHistory(unittest.TestCase):
+    # The display limit needs 120 shared sessions of returns.
+    ACME = _bars([FLAT, (128, 133, 127, 132)] + [(132 + i % 3,) * 4 for i in range(128)])
+    SPY = _bars([(500 + i % 7,) * 4 for i in range(130)])
+
+    def _guarded(self, stack, cached):
+        """Arms every way out to a provider, the network, the disk or the database; returns what was attempted."""
+        attempts = []
+
+        def trap(name):
+            def _blocked(*args, **kwargs):
+                attempts.append(name)
+                raise AssertionError(f"forbidden call: {name}")
+            return _blocked
+
+        import requests
+        import yfinance
+        real_connect, real_open = socket.socket.connect, builtins.open
+
+        def connect(sock, address):
+            if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1"):
+                return real_connect(sock, address)  # the event loop's own socket pair
+            attempts.append("socket")
+            raise AssertionError("forbidden network connection")
+
+        def guarded_open(file, mode="r", *args, **kwargs):
+            if set(str(mode)) & set("wax+"):
+                attempts.append(f"write {file}")
+                raise AssertionError("forbidden write")
+            return real_open(file, mode, *args, **kwargs)
+
+        for target, name in (
+            (yfinance, "Ticker"), (yfinance, "download"), (requests.Session, "request"),
+            (dbt, "_default_history_provider"), (fetch_stocks, "safe_yf_get"), (web_server, "fetch_recent_sec_filings"),
+            (sec_edgar, "fetch_recent_sec_filings"), (sec_edgar, "_write_cache"),
+            (web_server.sector_rotation, "refresh"), (web_server.fx_rates, "refresh_eurusd"),
+            (web_server.ALERT_MONITOR, "upsert_rules"), (type(fetch_stocks.cache), "save_to_disk"),
+            (type(fetch_stocks.cache), "load_from_disk"), (os, "replace"),
+        ):
+            stack.enter_context(patch.object(target, name, side_effect=trap(name)))
+        stack.enter_context(patch.object(socket.socket, "connect", connect))
+        stack.enter_context(patch.object(builtins, "open", guarded_open))
+        stack.enter_context(patch.dict(fetch_stocks.cache.history, cached, clear=True))
+        # A remembered miss or a Yahoo cooldown would hide a fetching provider.
+        stack.enter_context(patch.dict(dbt._BACKTEST_HIST_CACHE, {}, clear=True))
+        if dbt.YAHOO_THROTTLE is not None:
+            stack.enter_context(patch.object(dbt.YAHOO_THROTTLE, "cooling_down", return_value=False))
+        return attempts
+
+    def _get(self, log, cached, query=""):
+        from fastapi.testclient import TestClient
+
+        class _Store:
+            """Has the two reads only, so any write attempt fails."""
+
+            def get_decision_log(self):
+                return log
+
+            def list_trades(self, limit=500):
+                return []
+
+        looked_up = []
+        real_lookup = ep.cached_history_provider
+
+        def lookup(symbol):
+            looked_up.append(symbol)
+            return real_lookup(symbol)
+
+        context = (_live_state([_live_row()]), {"unallocated_cash_eur": 1000}, {"rate": 1.1}, NOW_DT)
+        with ExitStack() as stack:
+            client = TestClient(web_server.app)
+            attempts = self._guarded(stack, cached)
+            stack.enter_context(patch.object(web_server, "get_persistence_service", return_value=_Store()))
+            stack.enter_context(patch.object(web_server, "_load_live_analytics_context", return_value=context))
+            stack.enter_context(patch.object(web_server.ANALYTICS_ENGINE, "evaluate", return_value=_analytics()))
+            stack.enter_context(patch.object(ep, "cached_history_provider", lookup))
+            response = client.get(f"/api/analytics/entry_planner{query}")
+            self.assertEqual(set(fetch_stocks.cache.history), set(cached))
+            self.assertEqual(dbt._BACKTEST_HIST_CACHE, {})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(attempts, [])
+        return response.json(), looked_up
+
+    def test_no_waiting_buys_means_no_history_lookup(self):
+        for log in ([], [_call_row({}, op=None, condition="UNCONDITIONAL", state="NO_CONDITION", action="SELL")]):
+            body, looked_up = self._get(log, {})
+            self.assertEqual((body["candidates"], looked_up), ([], []))
+            self.assertEqual(body["context"]["benchmark_history_status"], "NOT_REQUIRED")
+
+    def test_cached_history_is_used_and_matches_an_injected_provider(self):
+        row = _call_row({"trigger": "130", "stop": "118", "target": "154"})
+        frames = {"ACME": self.ACME, "SPY": self.SPY}
+        body, looked_up = self._get([row], frames)
+        self.assertEqual(sorted(looked_up), ["ACME", "SPY"])
+        self.assertEqual(body["context"]["benchmark_history_status"], "AVAILABLE")
+        got = body["candidates"][0]
+        want = _run(row, bars_map=frames)["candidates"][0]
+        self.assertEqual((got["planner_state"], got["reached_price_adj"]), ("TRIGGER_CONFIRMED", 130.0))
+        self.assertIsNotNone(got["portfolio_context"]["merton_display_limit_pct"])
+        self.assertEqual(got["portfolio_context"]["merton_display_limit_pct"], want["portfolio_context"]["merton_display_limit_pct"])
+
+    def test_missing_spy_history_is_reported_and_leaves_the_setup_alone(self):
+        body, _ = self._get([_call_row({"trigger": "130", "stop": "118", "target": "154"})], {"ACME": self.ACME})
+        c = body["candidates"][0]
+        self.assertEqual(body["context"]["benchmark_history_status"], "UNAVAILABLE")
+        self.assertIsNone(c["portfolio_context"]["merton_display_limit_pct"])
+        self.assertEqual(c["planner_state"], "TRIGGER_CONFIRMED")
+
+    def test_cache_miss_is_insufficient_data_and_never_fetched(self):
+        met = _call_row({"trigger": "120", "stop": "105"}, op="<=", state="CONDITION_MET", row_id=11, session_id="s-2",
+                        ticker="MISS", text="BUY MISS below $120")
+        body, looked_up = self._get([_call_row({"trigger": "130", "stop": "118"}), met], {})
+        self.assertEqual(set(looked_up), {"ACME", "MISS", "SPY"})
+        self.assertEqual(len(body["candidates"]), 2)
+        for c in body["candidates"]:
+            self.assertEqual(c["planner_state"], "DATA_INSUFFICIENT_OR_STALE")
+            self.assertIn("NO_PRICE_HISTORY", c["reason_codes"])
+        # With a valid quote, an already-met call still needs history to rule out a later split.
+        alone = _run({**met, "ticker": "ACME"}, bars_map={"SPY": self.SPY}, live_state=_live_state([_live_row(price=119.0)]))
+        self.assertEqual(alone["candidates"][0]["planner_state"], "DATA_INSUFFICIENT_OR_STALE")
+        self.assertEqual(alone["candidates"][0]["reason_codes"], ["NO_PRICE_HISTORY"])
+
+    def test_evaluator_default_is_cache_only_too(self):
+        with ExitStack() as stack:
+            attempts = self._guarded(stack, {})
+            result = ep.evaluate_entry_opportunities([_call_row({"trigger": "130"})], live_state=_live_state([_live_row()]),
+                                                     analytics_bundle=_analytics(), now_utc=NOW_DT)
+        self.assertEqual(attempts, [])
+        self.assertEqual(result["candidates"][0]["planner_state"], "DATA_INSUFFICIENT_OR_STALE")
+
+    def test_the_traps_do_catch_the_old_provider(self):
+        """Proves the instrumentation: the fetching provider would be seen on a cache miss."""
+        fetching = dbt._default_history_provider
+        with ExitStack() as stack:
+            attempts = self._guarded(stack, {})
+            fetching("ACME")
+        self.assertEqual(attempts, ["Ticker"])
 
 
 if __name__ == "__main__":

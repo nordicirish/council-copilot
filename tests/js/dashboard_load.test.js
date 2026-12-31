@@ -146,8 +146,8 @@ const API = {
                 waiting_buy_outcome: 'STILL_WATCHING', quote_mode: 'LIVE_RTH',
                 live_quote: { price: 120.0, freshness: 'CURRENT', observation_time: '2026-12-30T15:30:00Z' },
                 planner_state: 'TRIGGER_NOT_REACHED', reason_codes: ['AWAITING_PRICE_CONDITION'], advisory_warnings: [],
-                gate_overlay: { status: 'BLOCKED_BY_GATE', active_gates: [{ rule_id: 'ENH_72', severity: 'BLOCK', reason: 'VIX > 20' }], exemption_check_required: true, implied_spread_status: 'UNAVAILABLE' },
-                drift: { vs_limit: { anchor: 115, delta_pct: 4.35 } },
+                gate_overlay: { status: 'BLOCKED_BY_GATE', active_gates: [{ rule_id: 'ENH_72', severity: 'BLOCK', reason: 'NVDA: VIX=22.5 > 20 (ENH_57 exempts clinical biotechs); MANDATE_48: see 2 filings <img src=x onerror=alert(1)>' }], exemption_check_required: true, implied_spread_status: 'UNAVAILABLE' },
+                drift: { vs_limit: { anchor: 115, delta_pct: 4.35 }, cap_applies: false, cap_breached: true, cap_price: 115 },
                 risk_reward: { reward_pct: 16.67, rr_status: 'NO_STOP_STATED' },
                 regime_diff: {}, portfolio_context: { held: true, weight_pct: 8.2 },
                 plain_summary: 'Spot $120.00 above $115.00 limit. Blocked by active risk/entry gate(s).',
@@ -160,7 +160,7 @@ const API = {
                 live_quote: { price: 23.0, freshness: 'CURRENT', observation_time: '2026-12-30T15:30:00Z' },
                 planner_state: 'POTENTIALLY_STALE', reason_codes: ['BEYOND_WATCH_WINDOW', 'PRICE_CAP_EXCEEDED'], advisory_warnings: [],
                 gate_overlay: { status: 'CLEAR', active_gates: [], implied_spread_status: 'UNAVAILABLE' },
-                drift: { cap_breached: true, cap_price: 22 }, risk_reward: { rr_status: 'NO_TARGET_STATED' },
+                drift: { cap_applies: true, cap_breached: true, cap_price: 22 }, risk_reward: { rr_status: 'NO_TARGET_STATED' },
                 regime_diff: {}, portfolio_context: { held: false }, plain_summary: 'Beyond 20-session window.',
             },
             {
@@ -5469,6 +5469,30 @@ async function main() {
         assert(card.textContent.includes('No target stated') && card.textContent.includes('No stop stated'), 'missing target/stop must render gracefully');
         assert(card.textContent.includes('Below stop pre-reach'), 'advisory pre-reach stop warning must render');
         assert(!/\b(?:ENH|MANDATE)_[A-Z0-9_]+/.test(card.textContent), 'Entry Opportunity Planner must never expose internal ENH_*/MANDATE_* rule IDs in visible UI text');
+
+        const cardOf = (sym) => card.querySelector(`article[data-eop-ticker="${sym}"]`);
+        assert(!cardOf('NVDA').textContent.includes('Above max'), 'an unreached LIMIT buy above its limit must not warn about a maximum');
+        assert(cardOf('OLD1').querySelector('.eop-chip-warn').textContent.includes('Above max $22.00'), 'an applicable cap breach must keep its warning');
+        const capPayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));
+        const oldRow = capPayload.candidates.find((c) => c.ticker === 'OLD1');
+        for (const drift of [{ cap_applies: null, cap_breached: true, cap_price: 22 }, { cap_applies: true, cap_breached: null, cap_price: 22 }, { cap_applies: null, cap_breached: null, cap_price: null }, {}]) {
+            oldRow.drift = drift;
+            window.EntryPlanner.renderEntryPlanner(capPayload);
+            assert(!card.querySelector('.eop-chip-warn'), `unknown cap data must not warn: ${JSON.stringify(drift)}`);
+        }
+        Object.assign(oldRow, { split_factor: null, adjusted_levels: {}, raw_levels: { trigger: 20, stop: 18, target: 30 }, risk_reward: { rr_status: 'UNAVAILABLE' } });
+        window.EntryPlanner.renderEntryPlanner(capPayload);
+        const unproven = cardOf('OLD1').textContent;
+        assert(unproven.includes('Stop not compared') && unproven.includes('Target not compared') && unproven.includes('Not checked (price history'), 'unproven price basis must be stated');
+        assert(!/No stop stated|No target stated|No post-call split detected/.test(unproven), 'unproven price basis must not read as a finding');
+        const gatePayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));
+        const gateBefore = JSON.stringify(gatePayload);
+        window.EntryPlanner.renderEntryPlanner(gatePayload);
+        const gateLine = cardOf('NVDA').querySelector('.eop-audit-list li');
+        assert.strictEqual(gateLine.textContent, 'Volatility / VIX gate (BLOCK): NVDA: VIX=22.5 > 20 (exempts clinical biotechs); see 2 filings <img src=x onerror=alert(1)>',
+            'gate text must lose only the rule IDs, and stay escaped');
+        assert(!gateLine.querySelector('img'), 'gate reason must be HTML-escaped');
+        assert.strictEqual(JSON.stringify(gatePayload), gateBefore, 'rendering must not change gate state or reason data');
 
         const jump = window.document.querySelector('#portfolio-entry-planner-summary [data-open-entry-planner-research]');
         assert(jump, 'Portfolio cross-link should render when >=1 candidate');

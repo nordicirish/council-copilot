@@ -8,6 +8,12 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: Entry Opportunity Planner corrections (Phase 4.3) (`python/entry_planner.py`, `python/web_server.py`, `static/entry_planner.js`, `static/index.html`)
+- "Above stated max" and the "Above max" chip appear only when the maximum applies. The backend decides this once in the new `drift.cap_applies`, which the page only reads. LIMIT and pullback buys that never reached their price no longer show the warning, and an expired one no longer lists `PRICE_CAP_EXCEEDED` (still stale). A missing cap or quote gives `cap_breached: null` instead of `false`.
+- Price history now comes only from the in-memory cache. A miss is reported as missing data and never fetched from Yahoo Finance, and SPY is read only when there are waiting buys. New `context.benchmark_history_status` (`AVAILABLE` / `UNAVAILABLE` / `NOT_REQUIRED`).
+- Without price history back to the call, a later split cannot be ruled out. An "already met" buy is then `DATA_INSUFFICIENT_OR_STALE`, and the card says "not compared" instead of showing drift, stop or R:R figures.
+- Rule IDs no longer show in gate explanations, and "No display limit" now reads "Display limit unavailable" (`entry_planner.js?v=1.01`).
+
 ### Feature: Entry Opportunity Planner (Phase 4.0 + 4.1, read-only) (`python/persistence/sqlite_adapter.py`, `python/entry_planner.py`, `python/web_server.py`, `static/entry_planner.js`, `static/index.html`, `static/styles.css`, `static/app.js`)
 - Stage 4.0: `SqlitePersistenceAdapter.get_decision_log()` now emits stable SQLite row `"id"` (JSON adapter remains backward-compatible without `"id"`).
 - Stage 4.1A: new read-only `GET /api/analytics/entry_planner` evaluates conditional Council buys at live market prices with zero DB/disk/network writes, zero SEC live fetches, and zero analytics side effects. Keeps 6 setup trigger states separate from the orthogonal gate overlay (`CLEAR` / `CAPPED` / `BLOCKED_BY_GATE`), preserves `stop_level_crossed_before_reach` as an advisory warning, computes exact `Decimal` drift and gross/net-of-Nordea-friction R:R to stated `target` (T1 only — never fabricated from Fib), applies pure split adjustments on unfiltered history (never dividend adjustments on live quotes), and distinguishes `LIVE_RTH`, `EXTENDED_HOURS`, `MARKET_CLOSED_REFERENCE`, and `UNAVAILABLE`.

@@ -4238,6 +4238,7 @@ def get_entry_planner_evaluation(limit: int = 25, include_closed_outcomes: bool 
     """Read-only: post-trigger advisory review of conditional Council buys at current market prices.
 
     Zero DB/disk/network writes, zero execution/alert arming, never fed to Council or hit rate.
+    Price history comes only from the in-memory cache; a miss is reported as missing data, never fetched.
     """
     try:
         service = get_persistence_service()
@@ -4293,6 +4294,7 @@ def get_entry_planner_evaluation(limit: int = 25, include_closed_outcomes: bool 
             pending_proposals=pending_props,
             sector_status=sec_status,
             sec_cache=sec_cache,
+            history_provider=entry_planner.cached_history_provider,
             limit=limit,
             include_closed_outcomes=include_closed_outcomes,
         )
