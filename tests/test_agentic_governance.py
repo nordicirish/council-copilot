@@ -44,6 +44,7 @@ class TestAgenticManifestsAndCeilings(unittest.TestCase):
         by_name = {r["name"]: r for r in registry["roles"]}
         for ro_role in (
             "architecture-subagent",
+            "rd-subagent",
             "security-subagent",
             "independent-reviewer-subagent",
             "browser-subagent",
@@ -62,6 +63,24 @@ class TestAgenticManifestsAndCeilings(unittest.TestCase):
         self.assertTrue(design["onDemand"])
         self.assertIn("ON-DEMAND", design["antigravity"]["description"])
         self.assertIn("ON-DEMAND", design["claude"]["description"])
+
+    def test_rd_subagent_is_read_only_with_web_search_and_no_shell(self):
+        registry = sync_agent_manifests.load_registry(ROOT)
+        by_name = {r["name"]: r for r in registry["roles"]}
+        rd = by_name["rd-subagent"]
+        self.assertTrue(rd["noAuthoring"])
+        self.assertFalse(rd["onDemand"])
+        self.assertIn("search_web", rd["antigravity"]["tools"])
+        self.assertNotIn("run_command", rd["antigravity"]["tools"])
+        self.assertIn("WebSearch", rd["claude"]["tools"])
+        self.assertNotIn("Bash", rd["claude"]["tools"])
+        ag_manifest = (ROOT / ".agents" / "agents" / "rd-subagent" / "agent.md").read_text(encoding="utf-8")
+        cl_manifest = (ROOT / ".claude" / "agents" / "rd-subagent.md").read_text(encoding="utf-8")
+        for forbidden in ("write_file", "edit_file", "run_command", "Edit", "Write", "Bash"):
+            self.assertNotIn(f"- {forbidden}", ag_manifest)
+        self.assertNotIn("Bash", cl_manifest.split("---")[1])
+        self.assertNotIn("Edit", cl_manifest.split("---")[1])
+        self.assertNotIn("Write", cl_manifest.split("---")[1])
 
     def test_rules_steward_subagent_is_read_only_and_on_demand(self):
         registry = sync_agent_manifests.load_registry(ROOT)
