@@ -310,7 +310,7 @@
       "onDemand": true,
       "noAuthoring": true,
       "antigravity": {
-        "description": "Read-only auditor of gem_trading_rules/rules.md, rules_reference.md, engine_instructions/*.md, and trade lessons checking cross-persona consistency, DATA_PACKET schema parity, 175KB stdin compaction fit, and top-loaded output formatting for explicit Owner sign-off. RUNS ON-DEMAND WHEN EXPLICITLY REQUESTED BY THE USER, AND IS REQUIRED BEFORE AN AGENT COMMITS CHANGES TO gem_trading_rules/ OR engine_instructions/.",
+        "description": "Read-only auditor of gem_trading_rules/rules.md, rules_reference.md, engine_instructions/*.md, trade lessons, and LLM input payloads (DATA_PACKET, REVIEW_EVIDENCE, prompts/, council_context.py, mcp_readonly_server.py) checking cross-persona consistency, schema parity, 175KB stdin compaction fit, and top-loaded output formatting for explicit Owner sign-off. RUNS ON-DEMAND WHEN EXPLICITLY REQUESTED BY THE USER, AND IS REQUIRED BEFORE AN AGENT COMMITS CHANGES TO gem_trading_rules/, engine_instructions/, OR LLM-INPUT PAYLOADS/PROMPTS.",
         "tools": [
           "send_message",
           "view_file",
@@ -321,10 +321,10 @@
         ],
         "hidden": true,
         "boundary": "Strictly read-only (`write_file`, `edit_file`, `notebook_edit` disabled). Audits Protocol 06 rule/instruction files and returns Class A (structure/dedup) vs Class B (mandate/threshold) proposals for explicit Owner sign-off.",
-        "trigger": "RUN ON-DEMAND WHEN EXPLICITLY REQUESTED BY THE USER, AND BEFORE AN AGENT COMMITS CHANGES TO gem_trading_rules/ OR engine_instructions/."
+        "trigger": "RUN ON-DEMAND WHEN EXPLICITLY REQUESTED BY THE USER, AND BEFORE AN AGENT COMMITS CHANGES TO gem_trading_rules/, engine_instructions/, OR LLM-INPUT PAYLOADS/PROMPTS."
       },
       "claude": {
-        "description": "ON-DEMAND when explicitly requested by the user, and REQUIRED before an agent commits changes to gem_trading_rules/ or engine_instructions/. Read-only steward auditing gem_trading_rules/rules.md, rules_reference.md and engine_instructions/*.md for contradictions, DATA_PACKET parity, 175KB compaction fit, and output structure without editing Protocol 06 files.",
+        "description": "ON-DEMAND when explicitly requested by the user, and REQUIRED before an agent commits changes to gem_trading_rules/, engine_instructions/, or data/prompts fed to the LLM (DATA_PACKET, REVIEW_EVIDENCE, prompts/, council_context.py, mcp_readonly_server.py). Read-only steward auditing rules, instructions, and LLM payloads for contradictions, schema parity, 175KB compaction fit, and output structure without editing Protocol 06 files.",
         "tools": [
           "Read",
           "Glob",

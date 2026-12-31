@@ -254,6 +254,51 @@ class PersistenceService:
     def list_trades(self, ticker: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
         return self._adapter.list_trades(ticker=ticker, limit=limit)
 
+    def list_daily_snapshots(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        limit: int = 365,
+    ) -> List[Dict[str, Any]]:
+        return self._adapter.list_daily_snapshots(start_date=start_date, end_date=end_date, limit=limit)
+
+    def upsert_daily_snapshots(
+        self,
+        rows: List[Dict[str, Any]],
+        *,
+        overwrite_eod: bool = False,
+        recompute_derived_only: bool = False,
+        caller_role: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        return self._adapter.upsert_daily_snapshots(
+            rows=rows,
+            overwrite_eod=overwrite_eod,
+            recompute_derived_only=recompute_derived_only,
+            caller_role=caller_role,
+        )
+
+    def record_cash_flow(
+        self,
+        flow: Dict[str, Any],
+        caller_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self._adapter.record_cash_flow(flow=flow, caller_role=caller_role)
+
+    def list_cash_flows(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        limit: int = 500,
+    ) -> List[Dict[str, Any]]:
+        return self._adapter.list_cash_flows(start_date=start_date, end_date=end_date, limit=limit)
+
+    def delete_cash_flow(
+        self,
+        flow_id: str,
+        caller_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self._adapter.delete_cash_flow(flow_id=flow_id, caller_role=caller_role)
+
     def close(self) -> None:
         self._adapter.close()
 

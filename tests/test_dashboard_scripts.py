@@ -21,7 +21,7 @@ class TestDashboardScripts(unittest.TestCase):
         with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
             html = f.read()
         order = re.findall(
-            r'<script src="(portfolio|alerts_monitor|positions_analytics|execution_ticket|stock_inspector|watchlist_scout|macro_analytics|action_brief|research_digest|market_table|app|sector_rotation|modern_ui)\.js\?v=',
+            r'<script src="(portfolio|alerts_monitor|positions_analytics|portfolio_performance|execution_ticket|stock_inspector|watchlist_scout|macro_analytics|action_brief|research_digest|market_table|app|sector_rotation|modern_ui)\.js\?v=',
             html,
         )
         self.assertEqual(
@@ -30,6 +30,7 @@ class TestDashboardScripts(unittest.TestCase):
                 "portfolio",
                 "alerts_monitor",
                 "positions_analytics",
+                "portfolio_performance",
                 "execution_ticket",
                 "stock_inspector",
                 "watchlist_scout",
@@ -150,6 +151,22 @@ class TestDashboardScripts(unittest.TestCase):
                 "function cyclePositionsSort(",
                 "function renderPositionsTable(",
                 "function renderQuantAnalyticsPanel(",
+            ),
+        )
+
+    def test_portfolio_performance_module_extracted(self):
+        self._assert_module_extracted(
+            "portfolio_performance.js",
+            "PortfolioPerformance",
+            (
+                "function fetchPortfolioPerformance(",
+                "function renderPortfolioPerformance(",
+                "function refreshPortfolioPerformance(",
+                "function submitCashFlow(",
+                "function deleteCashFlow(",
+                "function fetchSellSignalEvaluation(",
+                "function renderSellSignalEvaluation(",
+                "function renderResearchSellSignalsSummary(",
             ),
         )
 

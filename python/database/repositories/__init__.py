@@ -63,6 +63,10 @@ from python.database.repositories.cache import (
     DailyBarRepository,
 )
 
+from python.database.repositories.portfolio_performance import (
+    PortfolioPerformanceRepository,
+)
+
 from python.database.repositories.unit_of_work import (
     UnitOfWork,
 )
@@ -115,6 +119,7 @@ __all__ = [
     "AuditEventRepository",
     "FinancialChangelogRepository",
     "DailyBarRepository",
+    "PortfolioPerformanceRepository",
     # Coordinator & Factory
     "UnitOfWork",
     "RepositoryFactory",

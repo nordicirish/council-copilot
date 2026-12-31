@@ -83,13 +83,25 @@ except ImportError:
 # cloud_sync removed — GDrive Decoupling Guardrail (ANTIGRAVITY v11.03)
 
 try:
-    from persistence import get_persistence_service, PersistenceIntegrityError, PersistenceValidationError, strip_ssot_history
+    from persistence import (
+        get_persistence_service,
+        PersistenceIntegrityError,
+        PersistenceNotFoundError,
+        PersistenceValidationError,
+        strip_ssot_history,
+    )
     from persistence.contracts import (
         serialize_json_with_exact_decimals,
         validate_financial_decimal,
     )
 except ImportError:
-    from python.persistence import get_persistence_service, PersistenceIntegrityError, PersistenceValidationError, strip_ssot_history
+    from python.persistence import (
+        get_persistence_service,
+        PersistenceIntegrityError,
+        PersistenceNotFoundError,
+        PersistenceValidationError,
+        strip_ssot_history,
+    )
     from python.persistence.contracts import (
         serialize_json_with_exact_decimals,
         validate_financial_decimal,
@@ -111,6 +123,11 @@ import chart_terminal
 import rules_publisher
 import size_limits
 import target_tuner
+try:
+    import portfolio_performance
+    import sell_signal_evaluator
+except ImportError:
+    from python import portfolio_performance, sell_signal_evaluator
 from portfolio_proposals import (
     PROPOSAL_STORE,
     ProposalConflictError,
@@ -2949,8 +2966,18 @@ async def save_basket(request: Request):
             status_code=503,
         )
 
+def _maybe_recalculate_performance_chain(service: Any) -> None:
+    """Best-effort recalculation of persisted daily P&L/TWR rows after basket or trade edits."""
+    try:
+        if service.list_daily_snapshots(limit=1):
+            portfolio_performance.recalculate_snapshot_chain(service)
+    except Exception as exc:
+        framework.log(f"[Portfolio Perf] Snapshot chain recalc skipped: {redact_secrets(str(exc))}")
+
+
 def _refresh_live_state_after_portfolio_change(service: Any, held_set: set) -> None:
     """After holdings change: hot-reload daemon tickers, refresh GLOBAL_STATE, resync sentinel."""
+    _maybe_recalculate_performance_chain(service)
     # Hot-reload TICKERS in fetch_stocks so the scanning daemon immediately registers changes
     try:
         import fetch_stocks
@@ -3185,6 +3212,8 @@ async def edit_trade_endpoint(trade_id: str, request: Request):
             if result.get("holding_updated") or result.get("cash_updated"):
                 held = {str(p.get("ticker") or "").upper() for p in (service.get_portfolio_basket().get("portfolio") or [])}
                 _refresh_live_state_after_portfolio_change(service, held)
+            else:
+                _maybe_recalculate_performance_chain(service)
             return DecimalJSONResponse(result)
 
         return await asyncio.to_thread(_work)
@@ -3217,6 +3246,8 @@ def delete_trade_endpoint(trade_id: str, reverse_portfolio: bool = True):
         if result.get("holding_updated") or result.get("cash_updated"):
             held = {str(p.get("ticker") or "").upper() for p in (service.get_portfolio_basket().get("portfolio") or [])}
             _refresh_live_state_after_portfolio_change(service, held)
+        else:
+            _maybe_recalculate_performance_chain(service)
         return DecimalJSONResponse(result)
     except PermissionError:
         raise
@@ -3240,6 +3271,180 @@ def list_trades_endpoint(ticker: Optional[str] = None, limit: int = 200):
     except Exception as e:
         framework.log(f"[Error] Trade journal read failed: {redact_secrets(str(e))}")
         return JSONResponse({"status": "error", "detail": "Trade journal unavailable"}, status_code=503)
+
+
+def _live_quote_maps() -> Tuple[Dict[str, Decimal], Dict[str, float], Optional[Decimal]]:
+    """Extracts valid positive live ticker quotes from fetch_stocks snapshot without raising."""
+    dec_map: Dict[str, Decimal] = {}
+    float_map: Dict[str, float] = {}
+    spy_dec: Optional[Decimal] = None
+    try:
+        import fetch_stocks
+        snap = fetch_stocks.get_global_state_snapshot()
+        rows = snap.get("tickers") if isinstance(snap, dict) else None
+        if isinstance(rows, list):
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                sym = str(row.get("ticker") or "").strip().upper()
+                px = row.get("price")
+                if not sym or px is None or isinstance(px, bool):
+                    continue
+                try:
+                    fval = float(px)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(fval) or fval <= 0.0:
+                    continue
+                dval = Decimal(f"{fval:.6f}").quantize(Decimal("0.0001"))
+                dec_map[sym] = dval
+                float_map[sym] = fval
+                if sym == "SPY":
+                    spy_dec = dval
+    except Exception:
+        pass
+    return dec_map, float_map, spy_dec
+
+
+class CashFlowCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    flow_type: str
+    amount_eur: Any
+    session_date: Optional[str] = None
+    eurusd_rate: Optional[Any] = None
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+@app.get("/api/portfolio/performance")
+def get_portfolio_performance_endpoint(range: str = "3M", include_live: bool = True):
+    """Read-only daily portfolio gains & losses, cumulative TWR vs SPY, per-ticker attribution, and cash flows."""
+    try:
+        service = get_persistence_service()
+        live_dec, _, live_spy = _live_quote_maps()
+        fx_q = fx_rates.get_eurusd()
+        report = portfolio_performance.build_portfolio_performance_report(
+            service,
+            range_key=range,
+            include_live=include_live,
+            live_quotes=live_dec if include_live else None,
+            live_spy_price=live_spy if include_live else None,
+            live_fx=fx_q.rate if fx_q is not None else None,
+        )
+        return JSONResponse(report)
+    except PersistenceValidationError as ve:
+        return JSONResponse({"status": "error", "detail": redact_secrets(str(ve))}, status_code=422)
+    except Exception as e:
+        framework.log(f"[Error] Portfolio performance read failed: {redact_secrets(str(e))}")
+        return JSONResponse({"status": "error", "detail": "Portfolio performance unavailable"}, status_code=503)
+
+
+@app.post("/api/portfolio/performance/refresh")
+def refresh_portfolio_performance_endpoint(range: str = "3M", lookback_sessions: int = 90):
+    """Triggers an on-demand historical backfill + latest completed 16:30 ET EOD snapshot capture."""
+    from tool_registry import authorize_financial_mutation
+    try:
+        authorize_financial_mutation(
+            operation_name="update_ssot",
+            target_resource="portfolio_daily_snapshots/refresh",
+            payload={"range": range, "lookback_sessions": lookback_sessions},
+        )
+        service = get_persistence_service()
+        live_dec, _, live_spy = _live_quote_maps()
+        bf_res = portfolio_performance.backfill_daily_snapshots(
+            service,
+            lookback_sessions=lookback_sessions,
+        )
+        eod_res = portfolio_performance.capture_eod_snapshot(
+            service,
+            live_quote_provider=lambda sym: live_dec.get(sym),
+        )
+        fx_q = fx_rates.get_eurusd()
+        report = portfolio_performance.build_portfolio_performance_report(
+            service,
+            range_key=range,
+            include_live=True,
+            live_quotes=live_dec,
+            live_spy_price=live_spy,
+            live_fx=fx_q.rate if fx_q is not None else None,
+        )
+        report["refresh"] = {"backfill": bf_res, "eod_capture": eod_res}
+        return JSONResponse(report)
+    except PermissionError:
+        raise
+    except PersistenceValidationError as ve:
+        return JSONResponse({"status": "error", "detail": redact_secrets(str(ve))}, status_code=422)
+    except Exception as e:
+        framework.log(f"[Error] Portfolio performance refresh failed: {redact_secrets(str(e))}")
+        return JSONResponse({"status": "error", "detail": "Portfolio performance refresh failed"}, status_code=503)
+
+
+@app.get("/api/portfolio/cash_flows")
+def list_portfolio_cash_flows_endpoint(limit: int = 200):
+    """Lists recorded external cash flows (deposits, withdrawals, adjustments)."""
+    try:
+        flows = get_persistence_service().list_cash_flows(limit=max(1, min(500, int(limit or 200))))
+        return DecimalJSONResponse({"status": "success", "cash_flows": flows})
+    except PersistenceValidationError as ve:
+        return JSONResponse({"status": "error", "detail": redact_secrets(str(ve))}, status_code=422)
+    except Exception as e:
+        framework.log(f"[Error] Cash flows read failed: {redact_secrets(str(e))}")
+        return JSONResponse({"status": "error", "detail": "Cash flows unavailable"}, status_code=503)
+
+
+@app.post("/api/portfolio/cash_flows")
+def create_portfolio_cash_flow_endpoint(req: CashFlowCreateRequest):
+    """Records a manual DEPOSIT, WITHDRAWAL, or ADJUSTMENT and recalculates the daily P&L / TWR chain."""
+    from tool_registry import authorize_financial_mutation
+    try:
+        flow_payload = {
+            "flow_type": req.flow_type,
+            "amount_eur": req.amount_eur,
+            "session_date": req.session_date,
+            "eurusd_rate": req.eurusd_rate,
+            "source": "MANUAL",
+            "note": req.note,
+        }
+        authorize_financial_mutation(
+            operation_name="update_ssot",
+            target_resource="portfolio_cash_flows/create",
+            payload=flow_payload,
+        )
+        service = get_persistence_service()
+        created = service.record_cash_flow(flow_payload)
+        _maybe_recalculate_performance_chain(service)
+        return DecimalJSONResponse({"status": "success", "cash_flow": created})
+    except PermissionError:
+        raise
+    except PersistenceValidationError as ve:
+        return JSONResponse({"status": "error", "detail": redact_secrets(str(ve))}, status_code=422)
+    except Exception as e:
+        framework.log(f"[Error] Cash flow create failed: {redact_secrets(str(e))}")
+        return JSONResponse({"status": "error", "detail": "Failed to record cash flow"}, status_code=503)
+
+
+@app.delete("/api/portfolio/cash_flows/{flow_id}")
+def delete_portfolio_cash_flow_endpoint(flow_id: str):
+    """Deletes a recorded cash flow and recalculates the daily P&L / TWR chain."""
+    from tool_registry import authorize_financial_mutation
+    try:
+        authorize_financial_mutation(
+            operation_name="update_ssot",
+            target_resource=f"portfolio_cash_flows/{flow_id}",
+            payload={"flow_id": flow_id, "action": "delete"},
+        )
+        service = get_persistence_service()
+        deleted = service.delete_cash_flow(flow_id)
+        _maybe_recalculate_performance_chain(service)
+        return DecimalJSONResponse({"status": "success", "deleted_cash_flow": deleted})
+    except PermissionError:
+        raise
+    except PersistenceNotFoundError as nf:
+        return JSONResponse({"status": "error", "detail": redact_secrets(str(nf))}, status_code=404)
+    except PersistenceValidationError as ve:
+        return JSONResponse({"status": "error", "detail": redact_secrets(str(ve))}, status_code=422)
+    except Exception as e:
+        framework.log(f"[Error] Cash flow delete failed: {redact_secrets(str(e))}")
+        return JSONResponse({"status": "error", "detail": "Failed to delete cash flow"}, status_code=503)
 
 
 @app.get("/api/watchlist")
@@ -3851,6 +4056,42 @@ def get_decision_backtest(limit: int = 25, notional_eur: Optional[float] = None)
     return result
 
 
+@app.get("/api/analytics/sell_signals")
+def get_sell_signals_evaluation(
+    source: str = "ALL",
+    horizon: str = "current",
+    limit: int = 100,
+):
+    """Evaluates Executed Sells, Council Sell/Trim Calls, and Alert Sell Triggers vs holding."""
+    try:
+        service = get_persistence_service()
+        try:
+            trades = service.list_trades(limit=500)
+        except Exception:
+            trades = []
+        try:
+            raw_log = service.get_decision_log()
+        except Exception:
+            raw_log = []
+        if not isinstance(raw_log, list):
+            raw_log = []
+        _, live_floats, _ = _live_quote_maps()
+        fx_q = fx_rates.get_eurusd()
+        result = sell_signal_evaluator.evaluate_sell_signals(
+            trades=trades,
+            decision_log=raw_log,
+            live_prices=live_floats,
+            live_fx_rate=fx_q.rate if fx_q is not None else None,
+            source_filter=source,
+            primary_horizon=horizon,
+            limit=limit,
+        )
+        return JSONResponse(result)
+    except Exception as e:
+        framework.log(f"[Error] Sell signal evaluation failed: {redact_secrets(str(e))}")
+        return JSONResponse({"status": "error", "detail": "Sell signal evaluation unavailable"}, status_code=503)
+
+
 REVIEW_LOG_PROMPT_PATH = "prompts/review_log_prompt.txt"
 _REVIEW_LOG_FALLBACK_PROMPT = (
     "SYSTEM DIRECTIVE: POST-TRADE REVIEW (MANDATE_26). Audit the Council's past recommendations using the "
@@ -3867,6 +4108,24 @@ def _lesson_text(lesson: Any) -> str:
         if isinstance(val, str) and val.strip():
             return val.strip()[:300]
     return json.dumps(lesson, default=str)[:300]
+
+
+def _build_redacted_sell_signal_review(service: Any, raw_log: List[Dict[str, Any]], limit: int = 25) -> Dict[str, Any]:
+    """Balance-redacted Sell-vs-Hold summary for Review Engine evidence (zero personal balances/shares)."""
+    try:
+        try:
+            trades = service.list_trades(limit=500)
+        except Exception:
+            trades = []
+        _, live_floats, _ = _live_quote_maps()
+        return sell_signal_evaluator.summarize_sell_signals_for_review(
+            trades=trades,
+            decision_log=raw_log,
+            live_prices=live_floats,
+            limit=max(limit, 50),
+        )
+    except Exception:
+        return {"redacted": True, "available": False}
 
 
 def _build_review_evidence(limit: int = 25) -> Dict[str, Any]:
@@ -3955,6 +4214,7 @@ def _build_review_evidence(limit: int = 25) -> Dict[str, Any]:
         "alert_backtest_entries": (alert_bt.get("entries") or [])[-limit:],
         "gpu_walk_forward_backtest": gpu_backtest,
         "executed_trades": _recent_trades_for_council(limit),
+        "sell_signal_evaluation": _build_redacted_sell_signal_review(service, raw_log, limit),
         "sector_rotation_tuning": {
             "active_thresholds": rot_th_meta["active"],
             "custom_keys": rot_th_meta["custom_keys"],
@@ -4952,6 +5212,13 @@ def main() -> int:
             source="target_tuner", dedupe_key=day.isoformat(), label="Target check",
             message=f"New peak target suggestions for {', '.join(tickers)}. Open Ask AI Council to approve or discard them.",
         ),
+        log=framework.log,
+    )
+
+    # Post-close (16:30 ET Mon-Fri) automated Daily EOD Portfolio Snapshot & backfill catch-up.
+    portfolio_performance.start_eod_scheduler(
+        get_persistence_service,
+        live_quote_provider=lambda sym: _live_quote_maps()[0].get(sym),
         log=framework.log,
     )
 

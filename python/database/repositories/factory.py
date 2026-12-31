@@ -30,6 +30,7 @@ from python.database.repositories.audit import (
     FinancialChangelogRepository,
 )
 from python.database.repositories.cache import DailyBarRepository
+from python.database.repositories.portfolio_performance import PortfolioPerformanceRepository
 from python.database.repositories.unit_of_work import UnitOfWork
 
 
@@ -116,6 +117,13 @@ class RepositoryFactory:
         """Creates an AuditEventRepository on the supplied core database connection."""
         self._verify_not_cache_connection(conn)
         return AuditEventRepository(conn)
+
+    def create_portfolio_performance_repository(
+        self, conn: sqlite3.Connection
+    ) -> PortfolioPerformanceRepository:
+        """Creates a PortfolioPerformanceRepository on the supplied core database connection."""
+        self._verify_not_cache_connection(conn)
+        return PortfolioPerformanceRepository(conn)
 
     def create_daily_bar_repository(self, conn: sqlite3.Connection) -> DailyBarRepository:
         """Creates a DailyBarRepository on the supplied cache database connection."""

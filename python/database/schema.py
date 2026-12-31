@@ -11,10 +11,10 @@ import sqlite3
 from typing import Optional, Tuple, List, Dict, Any, Set
 
 
-CURRENT_SCHEMA_VERSION = 3
-PREVIOUS_SUPPORTED_CORE_SCHEMA_VERSIONS = frozenset({1, 2})
+CURRENT_SCHEMA_VERSION = 4
+PREVIOUS_SUPPORTED_CORE_SCHEMA_VERSIONS = frozenset({1, 2, 3})
 # The market-data cache schema is versioned independently of the core financial schema
-# (core v3 only added trade_journal; the cache schema is unchanged since v2).
+# (core v3 added trade_journal; core v4 added portfolio_daily_snapshots & portfolio_cash_flows).
 CURRENT_CACHE_SCHEMA_VERSION = 2
 
 
@@ -266,6 +266,54 @@ CORE_SCHEMA_STATEMENTS = [
     );
     """,
 
+    # 12. Daily Portfolio Snapshots (v4): exact Decimal TEXT daily EOD & backfilled equity/P&L history
+    """
+    CREATE TABLE IF NOT EXISTS portfolio_daily_snapshots (
+        account_id TEXT NOT NULL DEFAULT 'PRIMARY',
+        session_date TEXT NOT NULL CHECK (length(session_date) = 10),
+        holdings_value_usd TEXT NOT NULL,
+        holdings_value_eur TEXT NOT NULL,
+        cash_eur TEXT NOT NULL,
+        cash_usd TEXT NOT NULL,
+        total_equity_usd TEXT NOT NULL,
+        total_equity_eur TEXT NOT NULL,
+        eurusd_rate TEXT NOT NULL,
+        external_cash_flow_eur TEXT NOT NULL DEFAULT '0.00',
+        external_cash_flow_usd TEXT NOT NULL DEFAULT '0.00',
+        daily_pnl_usd TEXT,
+        daily_pnl_eur TEXT,
+        daily_return_pct TEXT,
+        cumulative_twr_pct TEXT NOT NULL DEFAULT '0.00',
+        realized_pnl_eur TEXT NOT NULL DEFAULT '0.00',
+        spy_close TEXT,
+        spy_daily_return_pct TEXT,
+        source TEXT NOT NULL CHECK (source IN ('EOD_SNAPSHOT', 'BACKFILLED')),
+        positions_json TEXT NOT NULL DEFAULT '[]',
+        captured_at_utc TEXT NOT NULL,
+        PRIMARY KEY (account_id, session_date)
+    );
+    """,
+
+    # 13. Portfolio External Cash Flows (v4): deposits, withdrawals & balance adjustments
+    """
+    CREATE TABLE IF NOT EXISTS portfolio_cash_flows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        flow_id TEXT UNIQUE NOT NULL CHECK (
+            length(flow_id) = 32
+            AND flow_id NOT GLOB '*[^0-9a-f]*'
+        ),
+        account_id TEXT NOT NULL DEFAULT 'PRIMARY',
+        session_date TEXT NOT NULL CHECK (length(session_date) = 10),
+        flow_type TEXT NOT NULL CHECK (flow_type IN ('DEPOSIT', 'WITHDRAWAL', 'ADJUSTMENT')),
+        amount_eur TEXT NOT NULL,
+        eurusd_rate TEXT,
+        amount_usd TEXT,
+        source TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source IN ('MANUAL', 'BASKET_EDIT')),
+        note TEXT,
+        recorded_at_utc TEXT NOT NULL
+    );
+    """,
+
     # Core Indexes
     "CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_events(timestamp_utc);",
     "CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action_category);",
@@ -274,12 +322,20 @@ CORE_SCHEMA_STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS idx_decision_ticker ON decision_log(ticker);",
     "CREATE INDEX IF NOT EXISTS idx_trade_journal_ticker ON trade_journal(ticker);",
     "CREATE INDEX IF NOT EXISTS idx_trade_journal_executed ON trade_journal(executed_at_utc);",
+    "CREATE INDEX IF NOT EXISTS idx_portfolio_snapshots_date ON portfolio_daily_snapshots(session_date);",
+    "CREATE INDEX IF NOT EXISTS idx_portfolio_cash_flows_date ON portfolio_cash_flows(session_date);",
 ]
 
 # Objects introduced by core schema v3 (applied by the v2 -> v3 migration).
 CORE_V3_TRADE_JOURNAL_STATEMENTS = [
     stmt for stmt in CORE_SCHEMA_STATEMENTS
     if "trade_journal" in stmt
+]
+
+# Objects introduced by core schema v4 (applied by the v3 -> v4 migration).
+CORE_V4_PORTFOLIO_PERFORMANCE_STATEMENTS = [
+    stmt for stmt in CORE_SCHEMA_STATEMENTS
+    if "portfolio_daily_snapshots" in stmt or "portfolio_cash_flows" in stmt
 ]
 
 
@@ -483,6 +539,42 @@ EXPECTED_CORE_TABLE_DEFS: Dict[str, Dict[str, Tuple[str, bool, int, Optional[str
         "cash_shortfall_eur": ("TEXT", False, 0, None),
         "note": ("TEXT", False, 0, None),
     },
+    "portfolio_daily_snapshots": {
+        "account_id": ("TEXT", True, 1, "'PRIMARY'"),
+        "session_date": ("TEXT", True, 2, None),
+        "holdings_value_usd": ("TEXT", True, 0, None),
+        "holdings_value_eur": ("TEXT", True, 0, None),
+        "cash_eur": ("TEXT", True, 0, None),
+        "cash_usd": ("TEXT", True, 0, None),
+        "total_equity_usd": ("TEXT", True, 0, None),
+        "total_equity_eur": ("TEXT", True, 0, None),
+        "eurusd_rate": ("TEXT", True, 0, None),
+        "external_cash_flow_eur": ("TEXT", True, 0, "'0.00'"),
+        "external_cash_flow_usd": ("TEXT", True, 0, "'0.00'"),
+        "daily_pnl_usd": ("TEXT", False, 0, None),
+        "daily_pnl_eur": ("TEXT", False, 0, None),
+        "daily_return_pct": ("TEXT", False, 0, None),
+        "cumulative_twr_pct": ("TEXT", True, 0, "'0.00'"),
+        "realized_pnl_eur": ("TEXT", True, 0, "'0.00'"),
+        "spy_close": ("TEXT", False, 0, None),
+        "spy_daily_return_pct": ("TEXT", False, 0, None),
+        "source": ("TEXT", True, 0, None),
+        "positions_json": ("TEXT", True, 0, "'[]'"),
+        "captured_at_utc": ("TEXT", True, 0, None),
+    },
+    "portfolio_cash_flows": {
+        "id": ("INTEGER", False, 1, None),
+        "flow_id": ("TEXT", True, 0, None),
+        "account_id": ("TEXT", True, 0, "'PRIMARY'"),
+        "session_date": ("TEXT", True, 0, None),
+        "flow_type": ("TEXT", True, 0, None),
+        "amount_eur": ("TEXT", True, 0, None),
+        "eurusd_rate": ("TEXT", False, 0, None),
+        "amount_usd": ("TEXT", False, 0, None),
+        "source": ("TEXT", True, 0, "'MANUAL'"),
+        "note": ("TEXT", False, 0, None),
+        "recorded_at_utc": ("TEXT", True, 0, None),
+    },
 }
 
 # Expected foreign keys: {table_name: List[Dict[str, Any]]}
@@ -500,6 +592,8 @@ EXPECTED_CORE_INDEX_DEFS: Dict[str, Tuple[str, List[str], bool, bool]] = {
     "idx_decision_ticker": ("decision_log", ["ticker"], False, False),
     "idx_trade_journal_ticker": ("trade_journal", ["ticker"], False, False),
     "idx_trade_journal_executed": ("trade_journal", ["executed_at_utc"], False, False),
+    "idx_portfolio_snapshots_date": ("portfolio_daily_snapshots", ["session_date"], False, False),
+    "idx_portfolio_cash_flows_date": ("portfolio_cash_flows", ["session_date"], False, False),
 }
 
 EXPECTED_CACHE_TABLE_DEFS: Dict[str, Dict[str, Tuple[str, bool, int, Optional[str]]]] = {
@@ -692,6 +786,16 @@ EXPECTED_CORE_CHECK_CONSTRAINTS: Dict[str, List[str]] = {
         "ticker = UPPER ( TRIM ( ticker ) ) AND LENGTH ( ticker ) > 0",
         "side IN ( 'BUY' , 'SELL' )",
         "fee_currency IS NULL OR fee_currency IN ( 'EUR' , 'USD' )",
+    ],
+    "portfolio_daily_snapshots": [
+        "LENGTH ( session_date ) = 10",
+        "source IN ( 'EOD_SNAPSHOT' , 'BACKFILLED' )",
+    ],
+    "portfolio_cash_flows": [
+        "LENGTH ( flow_id ) = 32 AND flow_id NOT GLOB '*[^0-9a-f]*'",
+        "LENGTH ( session_date ) = 10",
+        "flow_type IN ( 'DEPOSIT' , 'WITHDRAWAL' , 'ADJUSTMENT' )",
+        "source IN ( 'MANUAL' , 'BASKET_EDIT' )",
     ],
 }
 
@@ -1125,6 +1229,8 @@ class SchemaMigrator:
                 cls._apply_core_v1_to_v2(conn)
             if from_version <= 2:
                 cls._apply_core_v2_to_v3(conn)
+            if from_version <= 3:
+                cls._apply_core_v3_to_v4(conn)
             conn.execute(
                 """
                 UPDATE database_metadata
@@ -1182,6 +1288,12 @@ class SchemaMigrator:
     def _apply_core_v2_to_v3(cls, conn: sqlite3.Connection) -> None:
         """v2 -> v3 step (runs inside the caller's transaction): adds trade_journal and its indexes."""
         for statement in CORE_V3_TRADE_JOURNAL_STATEMENTS:
+            conn.execute(statement)
+
+    @classmethod
+    def _apply_core_v3_to_v4(cls, conn: sqlite3.Connection) -> None:
+        """v3 -> v4 step (runs inside the caller's transaction): adds daily snapshots and cash flows."""
+        for statement in CORE_V4_PORTFOLIO_PERFORMANCE_STATEMENTS:
             conn.execute(statement)
 
     @classmethod

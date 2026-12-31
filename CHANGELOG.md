@@ -6,7 +6,20 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ---
 
-## [Unreleased] — Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
+## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
+
+### Feature: Daily Portfolio Gains & Losses (`python/database/schema.py`, `python/database/repositories/portfolio_performance.py`, `python/portfolio_performance.py`, `python/persistence/`, `python/web_server.py`, `static/portfolio_performance.js`, `static/index.html`, `static/styles.css`)
+- Upgraded core SQLite schema to v4 (`CORE_V4_PORTFOLIO_PERFORMANCE_STATEMENTS`), adding `portfolio_daily_snapshots` and `portfolio_cash_flows` tables with exact `Decimal` contracts and `authorize_financial_mutation()` guards.
+- Added hybrid EOD persistence (`python/portfolio_performance.py`): automated 16:30 ET Mon–Fri post-close snapshot capture with startup catch-up (opt-out via `PORTFOLIO_SNAPSHOT_AUTO=0`) plus backwards historical backfill reconstructed from `trade_journal`, daily closes, and `EURUSD=X`.
+- Computes exact-`Decimal` USD and EUR cash-flow-adjusted daily P&L, cumulative Time-Weighted Return (TWR %) vs `SPY`, win/loss days, best/worst day, max drawdown, and expandable per-ticker daily attribution.
+- Automatically records a `BASKET_EDIT` external cash flow when cash is manually edited via `/api/basket`, and adds a manual Deposit / Withdrawal / Adjustment drawer that recalculates the snapshot chain on insert or delete.
+- Added the **Daily portfolio gains & losses** card in the Portfolio view (`static/portfolio_performance.js?v=1.01`, `styles.css?v=20.05`, `portfolio.js?v=18.87`, `app.js?v=19.81`) with range toggles (`1M`/`3M`/`6M`/`YTD`/`ALL`), `$`/`€` switch, `vs SPY` overlay, pure vanilla SVG dual chart (TWR % vs SPY + daily gain/loss bars), and new endpoints: `GET /api/portfolio/performance`, `POST /api/portfolio/performance/refresh`, `GET`/`POST /api/portfolio/cash_flows`, and `DELETE /api/portfolio/cash_flows/{flow_id}`.
+
+### Feature: Sell Signals vs Actual Holding Performance (`python/sell_signal_evaluator.py`, `python/web_server.py`, `static/portfolio_performance.js`, `static/index.html`, `static/styles.css`)
+- Added `python/sell_signal_evaluator.py` and `GET /api/analytics/sell_signals` to evaluate Executed Sells (`trade_journal`), Council Sell/Trim Calls (`decision_log`), and Alert Sell Triggers (`ALERT_FIRED`) across `+5D`, `+10D`, `+20D`, `+60D`, and `To Today` horizons.
+- Classifies verdicts (`GOOD_SELL` / Saved, `MISSED_UPSIDE`, `NEUTRAL` within ±0.5%) alongside vs-`SPY` alpha, Max Drop Avoided / Max Upside Missed path excursions, exact `Decimal` `$`/`€` net impact on executed sells, Followed vs Ignored cross-linking, and subsequent `BUY` re-entry markers.
+- Added the **Sell signals vs holding** sortable card below Trade Journal in the Portfolio view, a compact summary link in **Research → Decision Backtest** that jumps directly to it, and a strictly balance-redacted (percentage/count-only, zero balances/share counts/notes) summary injected into Post-Close Daily Review evidence (`_build_review_evidence()` + `prompts/review_log_prompt.txt`).
+- Updated `AGENTS.md` (imported by `CLAUDE.md`) and `docs/agents/` manifests to proactively delegate across specialist subagents (`architecture`, `design` during `/plan`, `python-engineer`, `testing`, `documentation`, `browser`, `rules-steward` on rule or LLM-input changes, `independent-reviewer`, and `security`) for both Antigravity and Claude Code.
 
 ### UI Readability & Atmospheric Glass Redesign Documentation (`static/styles.css`, `static/modern_ui.css`, `docs/images/`, `README.md`, `docs/USER_GUIDE.md`, `scripts/capture_demo_screenshot.js`)
 - Elevated text contrast across all workspace views, modals, overlays, and mobile (`390×844`) to WCAG AA+ (`0` contrast failures and `0` sub-12px elements across 4,492 checked text nodes via Playwright audit): defined `--text-dim`, fixed the white-on-pastel Alerts nav badge, removed opacity dimming on header status text and grouped news rows, lifted low-contrast semantic pills and Research risk figures, and strengthened input placeholders and `@media (prefers-contrast: more)`.

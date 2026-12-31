@@ -2665,8 +2665,8 @@ class TestStage15D112SchemaVersionUpgradeAndCompatibility(unittest.TestCase):
     def _create_v1_database(self, conn: sqlite3.Connection):
         """Helper to create a fully valid v1 database where trade_lessons has NOT NULL last_reviewed_at_utc."""
         for stmt in CORE_SCHEMA_STATEMENTS:
-            if "trade_journal" in stmt:
-                continue  # v1 predates trade_journal (added in core schema v3)
+            if "trade_journal" in stmt or "portfolio_daily_snapshots" in stmt or "portfolio_cash_flows" in stmt:
+                continue  # v1 predates trade_journal (v3) and portfolio performance tables (v4)
             if "CREATE TABLE IF NOT EXISTS trade_lessons" in stmt:
                 stmt = stmt.replace("last_reviewed_at_utc TEXT\n    );", "last_reviewed_at_utc TEXT NOT NULL\n    );")
             conn.execute(stmt)
@@ -2679,10 +2679,11 @@ class TestStage15D112SchemaVersionUpgradeAndCompatibility(unittest.TestCase):
         """Fresh database initialisation creates schema version 2 with nullable last_reviewed_at_utc."""
         with self.manager.connection() as conn:
             version = SchemaMigrator.initialize_core_schema(conn)
-            self.assertEqual(version, 3)
-            self.assertEqual(CURRENT_SCHEMA_VERSION, 3)
+            self.assertEqual(version, CURRENT_SCHEMA_VERSION)
+            self.assertEqual(CURRENT_SCHEMA_VERSION, 4)
             self.assertIn(1, PREVIOUS_SUPPORTED_CORE_SCHEMA_VERSIONS)
             self.assertIn(2, PREVIOUS_SUPPORTED_CORE_SCHEMA_VERSIONS)
+            self.assertIn(3, PREVIOUS_SUPPORTED_CORE_SCHEMA_VERSIONS)
 
             # Verify last_reviewed_at_utc can be NULL
             conn.execute("""

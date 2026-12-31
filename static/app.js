@@ -265,6 +265,9 @@ function setWorkspaceView(view, opts = {}) {
             fetchAnalyticsAndBacktest();
         }
     }
+    if ((target === 'portfolio' || target === 'research') && window.PortfolioPerformance && typeof window.PortfolioPerformance.refreshAll === 'function') {
+        window.PortfolioPerformance.refreshAll();
+    }
 }
 
 function _setNavBadge(view, count, title) {
@@ -591,6 +594,9 @@ async function init() {
     await fetchScoutConfig();
     await fetchAlertsAndSentinel();
     await fetchAnalyticsAndBacktest();
+    if (window.PortfolioPerformance && typeof window.PortfolioPerformance.refreshAll === 'function') {
+        window.PortfolioPerformance.refreshAll();
+    }
     if (typeof fetchCalibrationStatus === 'function') fetchCalibrationStatus();
     if (typeof fetchColabMcpStatus === 'function') fetchColabMcpStatus();
     // Google Drive sync disabled in this repo

@@ -671,6 +671,9 @@ async function savePortfolio(portfolioArr, options = {}) {
             if (typeof refreshQuantAnalyticsLive === 'function') {
                 await refreshQuantAnalyticsLive({ force: true });
             }
+            if (window.PortfolioPerformance && typeof window.PortfolioPerformance.refreshAll === 'function') {
+                window.PortfolioPerformance.refreshAll({ force: true });
+            }
         } else {
             let detail = `Failed to save portfolio (HTTP ${res.status})`;
             try {
@@ -1129,6 +1132,9 @@ async function _submitTradeEdit(form) {
             if (typeof pollData === 'function') await pollData();
             if (typeof refreshQuantAnalyticsLive === 'function') await refreshQuantAnalyticsLive({ force: true });
         }
+        if (window.PortfolioPerformance && typeof window.PortfolioPerformance.refreshAll === 'function') {
+            window.PortfolioPerformance.refreshAll({ force: true });
+        }
     } catch (err) {
         say((err && err.message) || 'Could not save changes', 'text-red');
         form.querySelectorAll('button').forEach((b) => { b.disabled = false; });
@@ -1177,6 +1183,9 @@ async function _deleteTrade(form) {
             await fetchPortfolio(true);
             if (typeof pollData === 'function') await pollData();
             if (typeof refreshQuantAnalyticsLive === 'function') await refreshQuantAnalyticsLive({ force: true });
+        }
+        if (window.PortfolioPerformance && typeof window.PortfolioPerformance.refreshAll === 'function') {
+            window.PortfolioPerformance.refreshAll({ force: true });
         }
     } catch (err) {
         say((err && err.message) || 'Could not delete trade', 'text-red');
@@ -1233,6 +1242,9 @@ async function submitTrade(e) {
         await fetchPortfolio(true);
         if (typeof pollData === 'function') await pollData();
         if (typeof refreshQuantAnalyticsLive === 'function') await refreshQuantAnalyticsLive({ force: true });
+        if (window.PortfolioPerformance && typeof window.PortfolioPerformance.refreshAll === 'function') {
+            window.PortfolioPerformance.refreshAll({ force: true });
+        }
     } catch (err) {
         _setTradeFeedback((err && err.message) || 'Could not record trade', 'text-red');
     } finally {

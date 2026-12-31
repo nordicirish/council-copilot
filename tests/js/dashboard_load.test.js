@@ -31,6 +31,108 @@ const API = {
             executed_at_utc: '2026-11-24T15:30:00Z', note: '<b>trim</b>',
         }],
     },
+    '/api/portfolio/performance': {
+        status: 'ready',
+        range: '3M',
+        days: [
+            {
+                session_date: '2026-11-20', holdings_value_usd: 1100, holdings_value_eur: 1000,
+                cash_eur: 1000, cash_usd: 1100, total_equity_usd: 2200, total_equity_eur: 2000,
+                eurusd_rate: 1.1, external_cash_flow_eur: 0, external_cash_flow_usd: 0,
+                daily_pnl_usd: null, daily_pnl_eur: null, daily_return_pct: null,
+                cumulative_twr_pct: 0, period_twr_pct: 0, realized_pnl_eur: 0,
+                spy_close: 700, spy_daily_return_pct: null, spy_period_return_pct: 0, alpha_vs_spy_pct: 0,
+                source: 'BACKFILLED', is_live_today: false,
+                positions: [{ ticker: 'NVDA', shares: '10', close_usd: '110', market_value_usd: '1100', market_value_eur: '1000', weight_pct: '100', daily_pnl_usd: null, daily_pnl_eur: null, daily_return_pct: null }],
+            },
+            {
+                session_date: '2026-11-23', holdings_value_usd: 1210, holdings_value_eur: 1100,
+                cash_eur: 1000, cash_usd: 1100, total_equity_usd: 2310, total_equity_eur: 2100,
+                eurusd_rate: 1.1, external_cash_flow_eur: 0, external_cash_flow_usd: 0,
+                daily_pnl_usd: 110, daily_pnl_eur: 100, daily_return_pct: 5.0,
+                cumulative_twr_pct: 5.0, period_twr_pct: 5.0, realized_pnl_eur: 0,
+                spy_close: 707, spy_daily_return_pct: 1.0, spy_period_return_pct: 1.0, alpha_vs_spy_pct: 4.0,
+                source: 'EOD_SNAPSHOT', is_live_today: false,
+                positions: [{ ticker: 'NVDA', shares: '10', close_usd: '121', market_value_usd: '1210', market_value_eur: '1100', weight_pct: '100', daily_pnl_usd: '110.00', daily_pnl_eur: '100.00', daily_return_pct: '10.00' }],
+            },
+        ],
+        cash_flows: [
+            { flow_id: 'f'.repeat(32), session_date: '2026-11-20', flow_type: 'DEPOSIT', amount_eur: 500, amount_usd: 550, eurusd_rate: 1.1, source: 'MANUAL', note: '<img src=x onerror=alert(1)>' },
+        ],
+        summary: {
+            start_date: '2026-11-20', end_date: '2026-11-23',
+            start_equity_usd: 2200, end_equity_usd: 2310, start_equity_eur: 2000, end_equity_eur: 2100,
+            period_pnl_usd: 110, period_pnl_eur: 100, period_twr_pct: 5.0, spy_return_pct: 1.0, alpha_vs_spy_pct: 4.0,
+            win_days: 1, loss_days: 0, flat_days: 0, win_rate_pct: 100,
+            best_day: { session_date: '2026-11-23', daily_pnl_usd: 110, daily_pnl_eur: 100, daily_return_pct: 5.0 },
+            worst_day: { session_date: '2026-11-23', daily_pnl_usd: 110, daily_pnl_eur: 100, daily_return_pct: 5.0 },
+            max_drawdown_pct: 0, net_external_cash_flow_eur: 500, net_external_cash_flow_usd: 550,
+        },
+        coverage: { total_days: 2, eod_count: 1, backfilled_count: 1, has_live_today: false },
+    },
+    '/api/analytics/sell_signals': {
+        status: 'ready',
+        source_filter: 'ALL',
+        primary_horizon: 'current',
+        total_matched: 2,
+        returned_count: 2,
+        summary: {
+            total_signals: 2, evaluated_count: 2, pending_count: 0, good_sell_count: 1, missed_upside_count: 1, neutral_count: 0,
+            good_sell_rate_pct: 50.0, missed_upside_rate_pct: 50.0, avg_saved_or_missed_pct: 2.5, avg_net_saved_or_missed_pct: 2.0,
+            avg_vs_spy_pct: 1.8, avg_max_drop_avoided_pct: 8.5, avg_max_upside_missed_pct: 6.2,
+            executed_net_impact_usd: 140.0, executed_net_impact_eur: 127.27,
+        },
+        by_horizon: {
+            current: {
+                total_signals: 2, evaluated_count: 2, pending_count: 0, good_sell_count: 1, missed_upside_count: 1, neutral_count: 0,
+                good_sell_rate_pct: 50.0, missed_upside_rate_pct: 50.0, avg_saved_or_missed_pct: 2.5, avg_net_saved_or_missed_pct: 2.0,
+                avg_vs_spy_pct: 1.8, avg_max_drop_avoided_pct: 8.5, avg_max_upside_missed_pct: 6.2,
+                executed_net_impact_usd: 140.0, executed_net_impact_eur: 127.27,
+            },
+            '5d': {
+                total_signals: 2, evaluated_count: 2, pending_count: 0, good_sell_count: 2, missed_upside_count: 0, neutral_count: 0,
+                good_sell_rate_pct: 100.0, missed_upside_rate_pct: 0.0, avg_saved_or_missed_pct: 6.0, avg_net_saved_or_missed_pct: 5.5,
+                avg_vs_spy_pct: 4.1, avg_max_drop_avoided_pct: 8.5, avg_max_upside_missed_pct: 6.2,
+                executed_net_impact_usd: 180.0, executed_net_impact_eur: 163.64,
+            },
+        },
+        by_source: {},
+        followed_vs_ignored: {
+            followed: { total_signals: 1, evaluated_count: 1, good_sell_rate_pct: 0.0 },
+            ignored: { total_signals: 0, evaluated_count: 0, good_sell_rate_pct: null },
+        },
+        followed_vs_ignored_by_horizon: {
+            current: {
+                followed: { total_signals: 1, evaluated_count: 1, good_sell_rate_pct: 0.0 },
+                ignored: { total_signals: 0, evaluated_count: 0, good_sell_rate_pct: null },
+            },
+            '5d': {
+                followed: { total_signals: 1, evaluated_count: 1, good_sell_rate_pct: 100.0 },
+                ignored: { total_signals: 0, evaluated_count: 0, good_sell_rate_pct: null },
+            },
+        },
+        signals: [
+            {
+                signal_id: 'exec:' + 'a'.repeat(32), source: 'EXECUTED_SELL', date: '2026-11-10', ticker: 'NVDA', action: 'SELL',
+                rule_or_label: 'Executed Broker Sell', execution_status: 'EXECUTED', sell_price_usd: 132,
+                max_drop_avoided_pct: 12.0, max_upside_missed_pct: 2.0,
+                reentry: { date: '2026-11-18', price_usd: 118, diff_vs_sell_pct: -10.6, bought_cheaper: true },
+                horizons: {
+                    current: { status: 'EVALUATED', price_usd: 120, stock_return_pct: -9.09, saved_or_missed_pct: 9.09, vs_spy_pct: 8.1, verdict: 'GOOD_SELL', net_impact_usd: 140, net_impact_eur: 127.27, is_live: true },
+                    '5d': { status: 'EVALUATED', price_usd: 122, stock_return_pct: -7.58, saved_or_missed_pct: 7.58, vs_spy_pct: 6.0, verdict: 'GOOD_SELL', net_impact_usd: 180, net_impact_eur: 163.64, is_live: false },
+                },
+            },
+            {
+                signal_id: 'alert:2026-11-12:AMD:stop', source: 'ALERT_SELL', date: '2026-11-12', ticker: 'AMD', action: 'TRIM',
+                rule_or_label: '<b>Stop Breach</b>', execution_status: 'FOLLOWED', sell_price_usd: 100,
+                max_drop_avoided_pct: 5.0, max_upside_missed_pct: 10.4, reentry: null,
+                horizons: {
+                    current: { status: 'EVALUATED', price_usd: 104.1, stock_return_pct: 4.1, saved_or_missed_pct: -4.1, vs_spy_pct: -4.5, verdict: 'MISSED_UPSIDE', net_impact_usd: null, net_impact_eur: null, is_live: false },
+                    '5d': { status: 'EVALUATED', price_usd: 95.6, stock_return_pct: -4.4, saved_or_missed_pct: 4.4, vs_spy_pct: 2.2, verdict: 'GOOD_SELL', net_impact_usd: null, net_impact_eur: null, is_live: false },
+                },
+            },
+        ],
+    },
     '/api/scout_categories': ['AI_INFRA'],
     '/api/scout_sectors': [],
     '/api/scout_config': { scout_limit: 5, scout_max_rsi: 70 },
@@ -809,6 +911,7 @@ async function main() {
         'portfolio.js',
         'alerts_monitor.js',
         'positions_analytics.js',
+        'portfolio_performance.js',
         'execution_ticket.js',
         'stock_inspector.js',
         'watchlist_scout.js',
@@ -829,7 +932,7 @@ async function main() {
         try { fn(); results.push(`PASS ${name}`); } catch (e) { results.push(`FAIL ${name} - ${e.message}`); }
     };
 
-    check('all thirteen scripts load without errors', () => assert.deepStrictEqual(errors, []));
+    check('all fourteen scripts load without errors', () => assert.deepStrictEqual(errors, []));
     check('modular ownership: extracted modules expose frozen APIs without app.js duplication', () => {
         const appSrc = read(path.join(staticDir, 'app.js'));
         const specs = [
@@ -3757,7 +3860,7 @@ async function main() {
             'Portfolio view should use .portfolio-layout instead of auto-fill .workspace-grid');
         assert.deepStrictEqual(
             pfChildrenIds,
-            ['portfolio-kpi-strip', 'positions-card', 'portfolio-health-card', 'watchlist-card', 'trades-card'],
+            ['portfolio-kpi-strip', 'positions-card', 'portfolio-performance-card', 'portfolio-health-card', 'watchlist-card', 'trades-card', 'sell-signals-card'],
             `unexpected portfolio band order: ${pfChildrenIds.join(', ')}`
         );
         assert(pfKpiEq && pfKpiEq.textContent.includes('$'), `expected equity USD in KPI strip, got ${pfKpiEq && pfKpiEq.textContent}`);
@@ -4987,6 +5090,50 @@ async function main() {
             assert(!/\.news-hit-row\.is-grouped\s*\{\s*opacity:\s*0\.75/i.test(stylesCss), 'news-hit-row.is-grouped must not dim grouped rows below AA contrast');
         });
     })();
+
+    // Daily Portfolio Performance & Sell Signals vs Holding UI verification
+    await window.PortfolioPerformance.refreshAll({ force: true });
+    check('Daily Portfolio Performance renders SVG dual chart, KPIs, escaped cash flows, and expandable daily attribution', () => {
+        const svg = window.document.querySelector('#perf-chart-host svg.perf-svg');
+        assert(svg, 'expected responsive SVG performance chart');
+        const pnlMain = window.document.getElementById('perf-kpi-pnl-main')?.textContent || '';
+        const twrMain = window.document.getElementById('perf-kpi-twr-main')?.textContent || '';
+        assert(pnlMain.includes('+$110.00'), `expected period P&L +$110.00, got ${pnlMain}`);
+        assert(twrMain.includes('+5.00%'), `expected TWR +5.00%, got ${twrMain}`);
+        const cfBody = window.document.getElementById('perf-cash-flows-body');
+        assert(cfBody && !cfBody.querySelector('img'), 'cash flow note must be HTML-escaped (no img XSS)');
+        const expandBtn = window.document.querySelector('[data-perf-toggle="2026-11-23"]');
+        assert(expandBtn, 'expected expandable daily row button for 2026-11-23');
+        expandBtn.click();
+        const subTable = window.document.querySelector('.perf-attribution-subtable');
+        assert(subTable && subTable.textContent.includes('NVDA'), 'expected per-ticker attribution subtable after expanding date');
+    });
+
+    check('Sell Signals vs Holding renders verdicts, re-entry pill, escaped labels, horizon switch, sortable aria-sort, and Research jump link', () => {
+        const tbody = window.document.getElementById('sell-signals-body');
+        assert(tbody && tbody.rows.length === 2, `expected 2 sell signal rows, got ${tbody ? tbody.rows.length : 0}`);
+        assert(!tbody.querySelector('b'), 'alert rule label must be HTML-escaped (no raw <b>)');
+        assert(tbody.textContent.includes('Saved +9.09%') && tbody.textContent.includes('Missed −4.10%'), 'expected Saved and Missed verdict pills');
+        assert(tbody.textContent.includes('Re-entered −10.6%'), 'expected re-entry pill on executed NVDA sell');
+
+        // Horizon switch to +5D updates summary KPI and Followed/Ignored KPI without crashing
+        const h5Btn = window.document.querySelector('#sell-signals-card [data-sell-horizon="5d"]');
+        assert(h5Btn, 'expected +5D horizon button');
+        h5Btn.click();
+        assert((window.document.getElementById('sell-kpi-rate-main')?.textContent || '').includes('100.0%'), 'expected 100.0% good sell rate on +5D horizon');
+        assert((window.document.getElementById('sell-kpi-follow-sub')?.textContent || '').includes('Followed 100% good'), 'expected Followed/Ignored KPI to update on +5D horizon');
+
+        // Sortable header sets aria-sort only on active th
+        const tickerSortBtn = window.document.querySelector('#sell-signals-table button[data-sell-sort="ticker"]');
+        assert(tickerSortBtn, 'expected sortable ticker header button');
+        tickerSortBtn.click();
+        const sortedHeaders = Array.from(window.document.querySelectorAll('#sell-signals-table thead th[aria-sort]'));
+        assert(sortedHeaders.length === 1 && sortedHeaders[0].contains(tickerSortBtn), 'expected aria-sort on active column only');
+
+        // Research Decision Backtest summary link exists
+        const resLink = window.document.querySelector('#research-sell-signals-summary [data-open-sell-signals-portfolio]');
+        assert(resLink, 'expected Research Decision Backtest jump button to Portfolio Sell vs Holding');
+    });
 
     window.close();
     console.log(results.join('\n'));

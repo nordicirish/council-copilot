@@ -21,11 +21,15 @@ import re
 import threading
 from typing import Any, Dict, List, Optional, Tuple, Union
 import uuid
+from zoneinfo import ZoneInfo
+
+_NY_TZ = ZoneInfo("America/New_York")
 
 try:
     from python.database.manager import DatabaseManager
     from python.database.repositories.unit_of_work import UnitOfWork
     from python.database.repositories.base import (
+        EntityNotFoundError,
         RepositoryError,
         ValidationError,
         TransactionIntegrityError,
@@ -40,6 +44,7 @@ except ImportError:
     from database.manager import DatabaseManager
     from database.repositories.unit_of_work import UnitOfWork
     from database.repositories.base import (
+        EntityNotFoundError,
         RepositoryError,
         ValidationError,
         TransactionIntegrityError,
@@ -55,6 +60,7 @@ from .contracts import (
     PersistenceAdapter,
     PersistenceValidationError,
     PersistenceIntegrityError,
+    PersistenceNotFoundError,
     PersistenceError,
     format_financial_decimal,
     validate_financial_decimal,
@@ -554,6 +560,7 @@ class SqlitePersistenceAdapter(PersistenceAdapter):
 
         try:
             with UnitOfWork(self._db_manager, auto_commit=True) as uow:
+                prev_eur_rec = uow.cash.get_cash("PRIMARY", "EUR")
                 self._reconcile_portfolio_and_cash_in_uow(
                     uow=uow,
                     new_map=new_map,
@@ -561,6 +568,32 @@ class SqlitePersistenceAdapter(PersistenceAdapter):
                     usd_dec=usd_dec,
                     caller_role=caller_role,
                 )
+                if prev_eur_rec is not None:
+                    cash_delta = (eur_dec - Decimal(prev_eur_rec.amount)).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                    if cash_delta != Decimal("0.00"):
+                        fx_quote = get_eurusd()
+                        fx_rate = fx_quote.rate if fx_quote is not None else None
+                        usd_delta = (
+                            (cash_delta * fx_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                            if fx_rate is not None
+                            else None
+                        )
+                        uow.portfolio_performance.insert_cash_flow(
+                            {
+                                "flow_id": uuid.uuid4().hex,
+                                "account_id": "PRIMARY",
+                                "session_date": datetime.now(_NY_TZ).date().isoformat(),
+                                "flow_type": "DEPOSIT" if cash_delta > Decimal("0") else "WITHDRAWAL",
+                                "amount_eur": cash_delta,
+                                "eurusd_rate": fx_rate,
+                                "amount_usd": usd_delta,
+                                "source": "BASKET_EDIT",
+                                "note": "Cash balance edited in Portfolio",
+                            },
+                            caller_role=caller_role,
+                        )
                 if usd_dec is None:
                     stored_usd = uow.cash.get_cash("PRIMARY", "USD")
                     usd_dec = stored_usd.amount if stored_usd else Decimal("0.00")
@@ -1217,6 +1250,157 @@ class SqlitePersistenceAdapter(PersistenceAdapter):
             raise PersistenceIntegrityError(f"Transaction integrity failure: {tie}") from tie
         except Exception as e:
             raise PersistenceError(f"Failed to list trades from SQLite: {e}") from e
+
+    # --- Daily Portfolio Performance & External Cash Flows (SQLite v4) ---
+
+    def list_daily_snapshots(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        limit: int = 365,
+    ) -> List[Dict[str, Any]]:
+        try:
+            with UnitOfWork(self._db_manager, auto_commit=False) as uow:
+                return uow.portfolio_performance.list_snapshots(
+                    "PRIMARY", start_date=start_date, end_date=end_date, limit=limit
+                )
+        except ValidationError as ve:
+            raise PersistenceValidationError(str(ve)) from ve
+        except TransactionIntegrityError as tie:
+            raise PersistenceIntegrityError(f"Transaction integrity failure: {tie}") from tie
+        except Exception as e:
+            raise PersistenceError(f"Failed to list daily portfolio snapshots from SQLite: {e}") from e
+
+    def upsert_daily_snapshots(
+        self,
+        rows: List[Dict[str, Any]],
+        *,
+        overwrite_eod: bool = False,
+        recompute_derived_only: bool = False,
+        caller_role: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        try:
+            with UnitOfWork(self._db_manager, auto_commit=True) as uow:
+                return uow.portfolio_performance.upsert_snapshots(
+                    "PRIMARY",
+                    rows,
+                    overwrite_eod=overwrite_eod,
+                    recompute_derived_only=recompute_derived_only,
+                    caller_role=caller_role,
+                )
+        except (PermissionError, PersistenceValidationError, PersistenceIntegrityError):
+            raise
+        except ValidationError as ve:
+            raise PersistenceValidationError(str(ve)) from ve
+        except TransactionIntegrityError as tie:
+            raise PersistenceIntegrityError(f"Transaction integrity failure: {tie}") from tie
+        except Exception as e:
+            raise PersistenceError(f"Failed to save daily portfolio snapshots in SQLite: {e}") from e
+
+    def record_cash_flow(
+        self,
+        flow: Dict[str, Any],
+        caller_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if not isinstance(flow, dict):
+            raise PersistenceValidationError("Cash flow payload must be a dict")
+        flow_type = str(flow.get("flow_type") or "").strip().upper()
+        if flow_type not in ("DEPOSIT", "WITHDRAWAL", "ADJUSTMENT"):
+            raise PersistenceValidationError("flow_type must be DEPOSIT, WITHDRAWAL, or ADJUSTMENT")
+
+        raw_amt = flow.get("amount_eur")
+        amt_eur = validate_financial_decimal(
+            raw_amt,
+            "amount_eur",
+            max_scale=2,
+            allow_zero=False,
+            non_negative=(flow_type == "DEPOSIT"),
+        )
+        if flow_type == "WITHDRAWAL":
+            amt_eur = -abs(amt_eur)
+        elif flow_type == "DEPOSIT" and amt_eur < Decimal("0"):
+            raise PersistenceValidationError("DEPOSIT amount_eur must be positive")
+
+        fx_rate = None
+        if flow.get("eurusd_rate") is not None and str(flow.get("eurusd_rate")).strip() != "":
+            fx_rate = validate_financial_decimal(
+                flow.get("eurusd_rate"), "eurusd_rate", max_scale=6, allow_zero=False, non_negative=True
+            )
+            if not (Decimal("0.5") <= fx_rate <= Decimal("2.0")):
+                raise PersistenceValidationError("eurusd_rate must be between 0.5 and 2.0")
+        else:
+            quote = get_eurusd()
+            if quote is not None:
+                fx_rate = quote.rate
+
+        amount_usd = (
+            (amt_eur * fx_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if fx_rate is not None
+            else None
+        )
+        session_date = str(flow.get("session_date") or datetime.now(_NY_TZ).date().isoformat()).strip()
+        source = str(flow.get("source") or "MANUAL").strip().upper()
+        note = flow.get("note")
+
+        record = {
+            "flow_id": uuid.uuid4().hex,
+            "account_id": "PRIMARY",
+            "session_date": session_date,
+            "flow_type": flow_type,
+            "amount_eur": amt_eur.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            "eurusd_rate": fx_rate,
+            "amount_usd": amount_usd,
+            "source": source,
+            "note": note,
+        }
+        try:
+            with UnitOfWork(self._db_manager, auto_commit=True) as uow:
+                return uow.portfolio_performance.insert_cash_flow(record, caller_role=caller_role)
+        except (PermissionError, PersistenceValidationError, PersistenceIntegrityError):
+            raise
+        except ValidationError as ve:
+            raise PersistenceValidationError(str(ve)) from ve
+        except TransactionIntegrityError as tie:
+            raise PersistenceIntegrityError(f"Transaction integrity failure: {tie}") from tie
+        except Exception as e:
+            raise PersistenceError(f"Failed to record portfolio cash flow in SQLite: {e}") from e
+
+    def list_cash_flows(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        limit: int = 500,
+    ) -> List[Dict[str, Any]]:
+        try:
+            with UnitOfWork(self._db_manager, auto_commit=False) as uow:
+                return uow.portfolio_performance.list_cash_flows(
+                    "PRIMARY", start_date=start_date, end_date=end_date, limit=limit
+                )
+        except ValidationError as ve:
+            raise PersistenceValidationError(str(ve)) from ve
+        except TransactionIntegrityError as tie:
+            raise PersistenceIntegrityError(f"Transaction integrity failure: {tie}") from tie
+        except Exception as e:
+            raise PersistenceError(f"Failed to list portfolio cash flows from SQLite: {e}") from e
+
+    def delete_cash_flow(
+        self,
+        flow_id: str,
+        caller_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        try:
+            with UnitOfWork(self._db_manager, auto_commit=True) as uow:
+                return uow.portfolio_performance.delete_cash_flow("PRIMARY", flow_id, caller_role=caller_role)
+        except EntityNotFoundError as enf:
+            raise PersistenceNotFoundError(str(enf)) from enf
+        except (PermissionError, PersistenceValidationError, PersistenceIntegrityError):
+            raise
+        except ValidationError as ve:
+            raise PersistenceValidationError(str(ve)) from ve
+        except TransactionIntegrityError as tie:
+            raise PersistenceIntegrityError(f"Transaction integrity failure: {tie}") from tie
+        except Exception as e:
+            raise PersistenceError(f"Failed to delete portfolio cash flow from SQLite: {e}") from e
 
     def update_ssot_payload(
         self,

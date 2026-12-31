@@ -78,10 +78,10 @@ Canonical rules live in `docs/agents/`; runtime metadata in `docs/agents/roles.j
 - `documentation-subagent` — `docs/agents/documentation-agent.md`
 - `independent-reviewer-subagent` — `docs/agents/independent-reviewer.md` (read-only)
 - `browser-subagent` — `docs/agents/browser-agent.md` (read-only)
-- `design-subagent` — `docs/agents/design-agent.md` (ON-DEMAND ONLY)
-- `rules-steward-subagent` — `docs/agents/rules-steward-agent.md` (ON-DEMAND, plus required before committing rule/engine-instruction changes; read-only)
+- `design-subagent` — `docs/agents/design-agent.md` (ON-DEMAND, plus new UI cards/charts/views during `/plan`)
+- `rules-steward-subagent` — `docs/agents/rules-steward-agent.md` (ON-DEMAND, plus required on `gem_trading_rules/`, `engine_instructions/`, or LLM-input payload/prompt changes; read-only)
 
-**Delegation:** subagents never spawn further subagents. Read-only subagents may run in parallel; writing subagents (`python-engineer`, `testing`, `documentation`) run one at a time in the shared working tree. Subagents return structured summaries (verdict, `file:line` findings, commands with exit codes, ≤20 log lines), never raw logs or whole files.
+**Delegation:** proactively delegate to the appropriate specialist subagent(s) on every non-trivial turn where their domain applies: `architecture-subagent` for planning/contracts; `design-subagent` during `/plan` for new dashboard cards, charts, views, or major UI redesigns (skip for bug fixes or backend-only turns); `python-engineer-subagent` / `testing-subagent` for bounded code & test work; `documentation-subagent` whenever UI or API routes change; `browser-subagent` on `static/**` UI changes (Live/Screenshot mode when `127.0.0.1:8000` is running, else Static Fallback); `rules-steward-subagent` whenever `gem_trading_rules/`, `engine_instructions/`, or data/prompts fed to the LLM (`DATA_PACKET`, `REVIEW_EVIDENCE`, `prompts/`, `council_context.py`, `mcp_readonly_server.py`) change; and `independent-reviewer-subagent` + `security-subagent` in parallel before presenting any completed increment for Owner sign-off. Subagents never spawn further subagents. Read-only subagents may run in parallel; writing subagents (`python-engineer`, `testing`, `documentation`) run one at a time in the shared working tree. Subagents return structured summaries (verdict, `file:line` findings, commands with exit codes, ≤20 log lines), never raw logs or whole files.
 
 ## 8. Context Hygiene
 - Do not re-read this file or generated rules; they are already loaded.

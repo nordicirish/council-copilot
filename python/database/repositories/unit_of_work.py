@@ -45,6 +45,7 @@ from python.database.repositories.audit import (
     FinancialChangelogRepository,
 )
 from python.database.repositories.trade_journal import TradeJournalRepository
+from python.database.repositories.portfolio_performance import PortfolioPerformanceRepository
 
 
 class UnitOfWork:
@@ -84,6 +85,7 @@ class UnitOfWork:
         self._owner_approvals: Optional[OwnerApprovalRepository] = None
         self._audit_events: Optional[AuditEventRepository] = None
         self._trade_journal: Optional[TradeJournalRepository] = None
+        self._portfolio_performance: Optional[PortfolioPerformanceRepository] = None
 
     @property
     def is_active(self) -> bool:
@@ -157,6 +159,7 @@ class UnitOfWork:
         self._owner_approvals = None
         self._audit_events = None
         self._trade_journal = None
+        self._portfolio_performance = None
 
     def __enter__(self) -> "UnitOfWork":
         if self._completed:
@@ -210,6 +213,7 @@ class UnitOfWork:
         self._owner_approvals = OwnerApprovalRepository(self._conn, uow=self)
         self._audit_events = AuditEventRepository(self._conn, uow=self)
         self._trade_journal = TradeJournalRepository(self._conn, uow=self)
+        self._portfolio_performance = PortfolioPerformanceRepository(self._conn, uow=self)
 
         return self
 
@@ -490,6 +494,17 @@ class UnitOfWork:
         if not self._is_active or self._trade_journal is None:
             raise RepositoryError("UnitOfWork is not active.")
         return self._trade_journal
+
+    @property
+    def portfolio_performance(self) -> PortfolioPerformanceRepository:
+        """Portfolio daily snapshots & cash flows repository bound to this unit of work."""
+        if self._is_poisoned:
+            raise TransactionIntegrityError(
+                f"Cannot access repository: UnitOfWork transaction is poisoned: {self._poison_reason}"
+            ) from self._poison_cause
+        if not self._is_active or self._portfolio_performance is None:
+            raise RepositoryError("UnitOfWork is not active.")
+        return self._portfolio_performance
 
     @property
     def daily_bars(self):

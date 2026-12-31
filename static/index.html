@@ -7,7 +7,7 @@
     <title>Council Copilot</title>
     <meta name="description" content="Council Copilot — Real-time market intelligence and advisory council dashboard">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=20.04">
+    <link rel="stylesheet" href="styles.css?v=20.05">
     <link rel="stylesheet" href="modern_ui.css?v=20.02">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -470,6 +470,131 @@
                     </div>
                 </div>
 
+                <!-- Band 2b: Daily Portfolio Performance (Gains & Losses + Equity / TWR Curve vs SPY) -->
+                <div class="sidebar-card glass-panel manager-card portfolio-wide" id="portfolio-performance-card">
+                    <div class="header-row perf-header-row">
+                        <div class="positions-header-left">
+                            <h3>
+                                <svg class="title-svg" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                    <path d="M2 12L5.5 8.5L8.5 10.5L13.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M2 14H14" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.5"/>
+                                </svg>
+                                Daily portfolio gains &amp; losses
+                            </h3>
+                            <span class="card-hint">Cash-flow-adjusted TWR vs SPY · automated 16:30 ET EOD snapshots + historical backfill</span>
+                        </div>
+                        <div class="perf-toolbar">
+                            <div class="table-view-toggle" role="group" aria-label="Performance range">
+                                <button type="button" class="table-view-btn" data-perf-range="1M" aria-pressed="false">1M</button>
+                                <button type="button" class="table-view-btn active" data-perf-range="3M" aria-pressed="true">3M</button>
+                                <button type="button" class="table-view-btn" data-perf-range="6M" aria-pressed="false">6M</button>
+                                <button type="button" class="table-view-btn" data-perf-range="YTD" aria-pressed="false">YTD</button>
+                                <button type="button" class="table-view-btn" data-perf-range="ALL" aria-pressed="false">ALL</button>
+                            </div>
+                            <div class="table-view-toggle" role="group" aria-label="Display currency">
+                                <button type="button" class="table-view-btn active" data-perf-ccy="USD" aria-pressed="true">$</button>
+                                <button type="button" class="table-view-btn" data-perf-ccy="EUR" aria-pressed="false">€</button>
+                            </div>
+                            <label class="perf-spy-check"><input type="checkbox" id="perf-spy-toggle" checked> vs SPY</label>
+                            <button type="button" id="perf-refresh-btn" class="glow-btn outline mini" title="Backfill missing history and capture latest 16:30 ET close">↻ Refresh</button>
+                        </div>
+                    </div>
+                    <div id="perf-feedback" class="status-message inline-feedback" role="status" aria-live="polite"></div>
+                    <div class="perf-kpi-strip" aria-label="Daily performance summary">
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Period gain / loss</span>
+                            <strong id="perf-kpi-pnl-main" class="portfolio-kpi-main">—</strong>
+                            <span id="perf-kpi-pnl-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Cumulative TWR</span>
+                            <strong id="perf-kpi-twr-main" class="portfolio-kpi-main">—</strong>
+                            <span id="perf-kpi-twr-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Win / Loss days</span>
+                            <strong id="perf-kpi-win-main" class="portfolio-kpi-main">—</strong>
+                            <span id="perf-kpi-win-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Best / Worst day</span>
+                            <strong id="perf-kpi-best-main" class="portfolio-kpi-main">—</strong>
+                            <span id="perf-kpi-best-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Max drawdown</span>
+                            <strong id="perf-kpi-dd-main" class="portfolio-kpi-main">—</strong>
+                            <span id="perf-kpi-dd-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                    </div>
+                    <div class="perf-chart-container">
+                        <div id="perf-chart-host" class="perf-svg-wrap"><span class="empty-msg">Loading daily performance…</span></div>
+                        <div id="perf-chart-tooltip" class="perf-tooltip" hidden></div>
+                    </div>
+                    <details class="trade-entry perf-cf-drawer" id="perf-cash-flows-drawer">
+                        <summary>External cash flows (deposits &amp; withdrawals)</summary>
+                        <form id="perf-cash-flow-form" class="trade-form" autocomplete="off" novalidate>
+                            <label>Type
+                                <select id="perf-cf-type">
+                                    <option value="DEPOSIT">Deposit (+)</option>
+                                    <option value="WITHDRAWAL">Withdrawal (−)</option>
+                                    <option value="ADJUSTMENT">Adjustment</option>
+                                </select>
+                            </label>
+                            <label>Amount (€)
+                                <input type="text" inputmode="decimal" id="perf-cf-amount" placeholder="1000.00" required>
+                            </label>
+                            <label>Date
+                                <input type="date" id="perf-cf-date">
+                            </label>
+                            <label title="Optional EUR/USD rate; defaults to live rate">EUR/USD
+                                <input type="text" inputmode="decimal" id="perf-cf-fx" placeholder="live">
+                            </label>
+                            <label class="trade-note-label">Note
+                                <input type="text" id="perf-cf-note" maxlength="500" placeholder="e.g. Monthly brokerage deposit">
+                            </label>
+                            <button type="submit" id="perf-cf-submit" class="glow-btn sync-btn">Record flow</button>
+                        </form>
+                        <div id="perf-cf-feedback" class="status-message inline-feedback" role="status" aria-live="polite"></div>
+                        <div class="positions-table-wrap perf-cf-table-wrap" tabindex="0" role="region" aria-label="External cash flows">
+                            <table class="positions-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Date</th>
+                                        <th scope="col">Type</th>
+                                        <th scope="col" class="num">EUR</th>
+                                        <th scope="col" class="num">USD</th>
+                                        <th scope="col">Source &amp; Note</th>
+                                        <th scope="col"><span class="sr-only">Delete</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="perf-cash-flows-body">
+                                    <tr><td colspan="6" class="empty-msg">Loading cash flows…</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                    <div class="positions-table-wrap perf-ledger-wrap" tabindex="0" role="region" aria-label="Daily portfolio gains and losses ledger">
+                        <table class="positions-table perf-ledger-table" id="perf-ledger-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Date</th>
+                                    <th scope="col" class="num">Equity</th>
+                                    <th scope="col" class="num">Cash flow</th>
+                                    <th scope="col" class="num">Daily P&amp;L</th>
+                                    <th scope="col" class="num">Daily %</th>
+                                    <th scope="col" class="num">Period TWR</th>
+                                    <th scope="col" class="num">Alpha vs SPY</th>
+                                    <th scope="col">Top movers</th>
+                                </tr>
+                            </thead>
+                            <tbody id="perf-ledger-body">
+                                <tr><td colspan="8" class="empty-msg">Loading daily ledger…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
                 <!-- Band 3 Left: Portfolio Health (live quant checks) -->
                 <div class="sidebar-card glass-panel manager-card" id="portfolio-health-card">
                     <div class="header-row">
@@ -594,6 +719,88 @@
                             </thead>
                             <tbody id="trades-body">
                                 <tr><td colspan="8" class="empty-msg">Loading trades…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Band 4b: Sell Signals vs Actual Stock Performance if Holding -->
+                <div class="sidebar-card glass-panel manager-card portfolio-wide" id="sell-signals-card">
+                    <div class="header-row perf-header-row">
+                        <div class="positions-header-left">
+                            <h3>
+                                <svg class="title-svg" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                    <path d="M3 4.5H13M3 8H9.5M3 11.5H7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                                    <path d="M10.5 9.5L13 12L15 8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                                Sell signals vs holding
+                            </h3>
+                            <span class="card-hint">Stock dropped after sell = Saved (good sell) · Stock rose = Missed upside · includes vs SPY &amp; re-entries</span>
+                        </div>
+                        <div class="perf-toolbar">
+                            <div class="table-view-toggle" role="group" aria-label="Sell signal source">
+                                <button type="button" class="table-view-btn active" data-sell-source="ALL" aria-pressed="true">All</button>
+                                <button type="button" class="table-view-btn" data-sell-source="EXECUTED_SELL" aria-pressed="false">Executed</button>
+                                <button type="button" class="table-view-btn" data-sell-source="COUNCIL_SELL" aria-pressed="false">Council</button>
+                                <button type="button" class="table-view-btn" data-sell-source="ALERT_SELL" aria-pressed="false">Alerts</button>
+                            </div>
+                            <div class="table-view-toggle" role="group" aria-label="Evaluation horizon">
+                                <button type="button" class="table-view-btn" data-sell-horizon="5d" aria-pressed="false">+5D</button>
+                                <button type="button" class="table-view-btn" data-sell-horizon="10d" aria-pressed="false">+10D</button>
+                                <button type="button" class="table-view-btn" data-sell-horizon="20d" aria-pressed="false">+20D</button>
+                                <button type="button" class="table-view-btn" data-sell-horizon="60d" aria-pressed="false">+60D</button>
+                                <button type="button" class="table-view-btn active" data-sell-horizon="current" aria-pressed="true">To Today</button>
+                            </div>
+                            <input type="text" id="sell-signals-filter" class="mini-input sell-filter-input" placeholder="Filter ticker…" aria-label="Filter sell signals by ticker or rule">
+                        </div>
+                    </div>
+                    <div class="perf-kpi-strip" aria-label="Sell signal summary">
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Good sell rate</span>
+                            <strong id="sell-kpi-rate-main" class="portfolio-kpi-main">—</strong>
+                            <span id="sell-kpi-rate-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Avg saved / missed</span>
+                            <strong id="sell-kpi-avg-main" class="portfolio-kpi-main">—</strong>
+                            <span id="sell-kpi-avg-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Executed net impact</span>
+                            <strong id="sell-kpi-impact-main" class="portfolio-kpi-main">—</strong>
+                            <span id="sell-kpi-impact-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Avg alpha vs SPY</span>
+                            <strong id="sell-kpi-spy-main" class="portfolio-kpi-main">—</strong>
+                            <span id="sell-kpi-spy-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                        <div class="portfolio-kpi-item">
+                            <span class="portfolio-kpi-label">Followed / Ignored</span>
+                            <strong id="sell-kpi-follow-main" class="portfolio-kpi-main">—</strong>
+                            <span id="sell-kpi-follow-sub" class="portfolio-kpi-sub">—</span>
+                        </div>
+                    </div>
+                    <div id="sell-signals-sort-status" class="sr-only" role="status" aria-live="polite"></div>
+                    <div class="positions-table-wrap sell-signals-wrap" tabindex="0" role="region" aria-label="Sell signals versus holding performance">
+                        <table class="positions-table" id="sell-signals-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col" data-type="string"><button type="button" class="pos-sort-btn" data-sell-sort="date" aria-description="Sortable">Date</button></th>
+                                    <th scope="col" data-type="string"><button type="button" class="pos-sort-btn" data-sell-sort="source" aria-description="Sortable">Source</button></th>
+                                    <th scope="col" data-type="string"><button type="button" class="pos-sort-btn" data-sell-sort="ticker" aria-description="Sortable">Ticker</button></th>
+                                    <th scope="col" data-type="string"><button type="button" class="pos-sort-btn" data-sell-sort="rule" aria-description="Sortable">Signal / Rule</button></th>
+                                    <th scope="col" data-type="string"><button type="button" class="pos-sort-btn" data-sell-sort="status" aria-description="Sortable">Status</button></th>
+                                    <th scope="col" class="num" data-type="number"><button type="button" class="pos-sort-btn" data-sell-sort="sell_px" aria-description="Sortable">Sell ($)</button></th>
+                                    <th scope="col" class="num" data-type="number"><button type="button" class="pos-sort-btn" data-sell-sort="cur_px" aria-description="Sortable">Later ($)</button></th>
+                                    <th scope="col" class="num" data-type="number" title="Actual stock price return if you had held"><button type="button" class="pos-sort-btn" data-sell-sort="if_held" aria-description="Sortable">If Held %</button></th>
+                                    <th scope="col" class="num" data-type="number" title="Positive = loss avoided (good sell); negative = upside missed"><button type="button" class="pos-sort-btn" data-sell-sort="verdict" aria-description="Sortable">Verdict</button></th>
+                                    <th scope="col" class="num" data-type="number" title="Exact net $ / € saved or missed on executed sells"><button type="button" class="pos-sort-btn" data-sell-sort="impact" aria-description="Sortable">Net Impact</button></th>
+                                    <th scope="col" class="num" data-type="number" title="Sell alpha vs SPY, with max post-sell drop avoided / rally missed below"><button type="button" class="pos-sort-btn" data-sell-sort="spy" aria-description="Sortable">vs SPY / Path</button></th>
+                                </tr>
+                            </thead>
+                            <tbody id="sell-signals-body">
+                                <tr><td colspan="11" class="empty-msg">Loading sell signal evaluation…</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -1231,6 +1438,7 @@
                                         <span class="colab-tail-risk-meta">Hypothetical 5D forward returns · <span title="Out-of-sample / logged recommendation forward evaluation">OOS</span> advisory log</span>
                                     </div>
                                     <div id="research-decision-backtest-body"><span class="empty-msg">Backtest awaiting logged trades</span></div>
+                                    <div id="research-sell-signals-summary"></div>
                                 </section>
                                 </div>
                             </div>
@@ -1486,9 +1694,10 @@
         </div>
     </dialog>
 
-    <script src="portfolio.js?v=18.86"></script>
+    <script src="portfolio.js?v=18.87"></script>
     <script src="alerts_monitor.js?v=19.78"></script>
     <script src="positions_analytics.js?v=19.82"></script>
+    <script src="portfolio_performance.js?v=1.01"></script>
     <script src="execution_ticket.js?v=19.78"></script>
     <script src="stock_inspector.js?v=19.77"></script>
     <script src="watchlist_scout.js?v=19.76"></script>
@@ -1496,7 +1705,7 @@
     <script src="action_brief.js?v=19.77"></script>
     <script src="research_digest.js?v=19.84"></script>
     <script src="market_table.js?v=19.80"></script>
-    <script src="app.js?v=19.80"></script>
+    <script src="app.js?v=19.81"></script>
     <script src="sector_rotation.js?v=19.75"></script>
     <script src="modern_ui.js?v=18.99"></script>
 </body>

@@ -343,7 +343,7 @@ class TestSchemaV3Migration(unittest.TestCase):
 
     def _create_v2_database(self, conn):
         for stmt in CORE_SCHEMA_STATEMENTS:
-            if "trade_journal" not in stmt:
+            if "trade_journal" not in stmt and "portfolio_daily_snapshots" not in stmt and "portfolio_cash_flows" not in stmt:
                 conn.execute(stmt)
         conn.execute(
             "INSERT INTO database_metadata (id, schema_version, db_revision, created_at_utc, last_updated_at_utc) "
@@ -358,18 +358,20 @@ class TestSchemaV3Migration(unittest.TestCase):
         return set(SchemaMigrator.get_table_names(conn))
 
     def test_v2_upgrades_to_v3_preserving_data(self):
-        self.assertEqual(CURRENT_SCHEMA_VERSION, 3)
+        self.assertEqual(CURRENT_SCHEMA_VERSION, 4)
         with self.mgr.connection() as conn:
             self._create_v2_database(conn)
             with self.assertRaises(SchemaIntegrityError):
-                SchemaMigrator.verify_core_schema_integrity(conn)  # v2 shape is not v3
-            self.assertEqual(SchemaMigrator.initialize_core_schema(conn), 3)
-            self.assertEqual(conn.execute("SELECT schema_version, db_revision FROM database_metadata").fetchone(), (3, 7))
+                SchemaMigrator.verify_core_schema_integrity(conn)  # v2 shape is not current
+            self.assertEqual(SchemaMigrator.initialize_core_schema(conn), CURRENT_SCHEMA_VERSION)
+            self.assertEqual(conn.execute("SELECT schema_version, db_revision FROM database_metadata").fetchone(), (CURRENT_SCHEMA_VERSION, 7))
             self.assertEqual(conn.execute("SELECT ticker, shares, wac_eur FROM portfolio_positions").fetchall(),
                              [("AAA", "10", "100")])
             self.assertIn("trade_journal", self._tables(conn))
+            self.assertIn("portfolio_daily_snapshots", self._tables(conn))
+            self.assertIn("portfolio_cash_flows", self._tables(conn))
             self.assertTrue(SchemaMigrator.verify_core_schema_integrity(conn))
-            self.assertEqual(SchemaMigrator.initialize_core_schema(conn), 3)  # idempotent
+            self.assertEqual(SchemaMigrator.initialize_core_schema(conn), CURRENT_SCHEMA_VERSION)  # idempotent
 
     def test_failed_v3_upgrade_rolls_back_to_v2(self):
         with self.mgr.connection() as conn:

@@ -1,6 +1,6 @@
 # Trading Rules & Council Instruction Steward Directive
 
-**Execution Trigger:** **RUN ON-DEMAND WHEN EXPLICITLY REQUESTED BY THE USER, AND REQUIRED BEFORE AN AGENT COMMITS CHANGES TO `gem_trading_rules/` OR `engine_instructions/`.** Never run automatically during other engineering or UI stages.
+**Execution Trigger:** **RUN ON-DEMAND WHEN EXPLICITLY REQUESTED BY THE USER, AND REQUIRED BEFORE AN AGENT COMMITS CHANGES TO `gem_trading_rules/`, `engine_instructions/`, OR DATA/PROMPTS FED TO THE LLM (`DATA_PACKET`, `REVIEW_EVIDENCE`, `prompts/`, `council_context.py`, `mcp_readonly_server.py`).** Never run automatically during unrelated UI or backend stages.
 
 ## Required Pre-Commit Review (rule and engine-instruction changes)
 Any agent that changed `gem_trading_rules/rules.md`, `gem_trading_rules/rules_reference.md`, or `engine_instructions/*.md` MUST run this steward on the uncommitted diff before committing, and report its verdict to the Owner with the commit. The steward reviews what the deterministic checker (`python/rules_integrity.py`, run by Apply, Publish and `scripts/stage_gate.py`) cannot judge:

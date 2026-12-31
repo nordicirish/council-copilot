@@ -476,6 +476,63 @@ class PersistenceAdapter(ABC):
             f"The trade journal requires the SQLite backend (active backend: {self.backend_name})."
         )
 
+    # --- Daily Portfolio Performance & External Cash Flows (SQLite v4) ---
+
+    def list_daily_snapshots(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        limit: int = 365,
+    ) -> List[Dict[str, Any]]:
+        """Chronological daily portfolio snapshots."""
+        raise PersistenceError(
+            f"Daily portfolio snapshots require the SQLite backend (active backend: {self.backend_name})."
+        )
+
+    def upsert_daily_snapshots(
+        self,
+        rows: List[Dict[str, Any]],
+        *,
+        overwrite_eod: bool = False,
+        recompute_derived_only: bool = False,
+        caller_role: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Atomically upserts daily portfolio snapshots."""
+        raise PersistenceError(
+            f"Daily portfolio snapshots require the SQLite backend (active backend: {self.backend_name})."
+        )
+
+    def record_cash_flow(
+        self,
+        flow: Dict[str, Any],
+        caller_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Records an external deposit, withdrawal, or balance adjustment."""
+        raise PersistenceError(
+            f"Portfolio cash flows require the SQLite backend (active backend: {self.backend_name})."
+        )
+
+    def list_cash_flows(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        limit: int = 500,
+    ) -> List[Dict[str, Any]]:
+        """Lists recorded external cash flows, newest first."""
+        raise PersistenceError(
+            f"Portfolio cash flows require the SQLite backend (active backend: {self.backend_name})."
+        )
+
+    def delete_cash_flow(
+        self,
+        flow_id: str,
+        caller_role: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Deletes a recorded external cash flow by flow_id."""
+        raise PersistenceError(
+            f"Portfolio cash flows require the SQLite backend (active backend: {self.backend_name})."
+        )
+
     # --- Lifecycle Operations ---
 
     @abstractmethod
