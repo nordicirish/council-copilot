@@ -126,8 +126,9 @@ import target_tuner
 try:
     import portfolio_performance
     import sell_signal_evaluator
+    import waiting_buy_evaluator
 except ImportError:
-    from python import portfolio_performance, sell_signal_evaluator
+    from python import portfolio_performance, sell_signal_evaluator, waiting_buy_evaluator
 from portfolio_proposals import (
     PROPOSAL_STORE,
     ProposalConflictError,
@@ -4218,6 +4219,17 @@ def get_sell_signals_evaluation(
     except Exception as e:
         framework.log(f"[Error] Sell signal evaluation failed: {redact_secrets(str(e))}")
         return JSONResponse({"status": "error", "detail": "Sell signal evaluation unavailable"}, status_code=503)
+
+
+@app.get("/api/analytics/waiting_buys")
+def get_waiting_buys_evaluation(limit: int = 50):
+    """Read-only: whether Council buys that were waiting for a price later reached it. Not trades, not scored."""
+    try:
+        raw_log = get_persistence_service().get_decision_log()
+        return JSONResponse(waiting_buy_evaluator.evaluate_waiting_buys(raw_log, limit=limit))
+    except Exception as e:
+        framework.log(f"[Error] Waiting buy evaluation failed: {redact_secrets(str(e))}")
+        return JSONResponse({"status": "error", "detail": "Waiting buy evaluation unavailable"}, status_code=503)
 
 
 REVIEW_LOG_PROMPT_PATH = "prompts/review_log_prompt.txt"

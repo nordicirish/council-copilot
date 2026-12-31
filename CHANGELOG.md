@@ -8,6 +8,12 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Feature: Waiting buys check (`python/waiting_buy_evaluator.py`, `python/web_server.py`)
+- New read-only `GET /api/analytics/waiting_buys` (`limit` default 50, max 200) checks whether a waiting Council buy's price was reached within 20 trading days, whether a stated stop was crossed, and how the stock moved afterwards vs `SPY`. No dashboard card yet.
+- "Price reached" comes from daily bars and never means an order was filled or a trade made. The results are not part of the hit rate and are not sent to the Council.
+- Calls that need more than a price (such as volume, earnings or confirmation) are listed as not checkable. The overall reach rate and medians stay empty until there are 20 results to base them on.
+- Only calls saved with the new price terms can be checked, so the report fills as new Council replies are saved.
+
 ### Fix: Council calls are recorded as worded (`python/decision_backtester.py`, `python/web_server.py`, `python/alert_monitor.py`, `python/council_context.py`, `python/colab_calibration.py`, `scripts/backfill_decision_log.py`)
 - `ACCUMULATE` is recorded as a buy. WATCH, "do not buy" and unreadable calls are kept as unscored rows. Unreadable ones are marked `UNRESOLVED` and keep their text (cut at 500 characters); a bare `EXECUTE` is one of them. A reply that both buys and says "do not buy" one stock is a conflict and is not logged for that stock. The same now applies to `ACCUMULATE` beside a sell, trim or avoid call, where `ACCUMULATE` used to be ignored.
 - A buy counts as immediate only when it reads that way: no further text, only a size, or "now" / "at market", with no condition or price limit. Buys waiting on a trigger, limit buys whose price was not met and unclear buys are kept but not scored as bought at the decision-time price.
