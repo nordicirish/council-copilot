@@ -361,9 +361,17 @@ _SUFFIX_ROLE_RE = re.compile(
     r"^\s{0,3}(stop|target|limit|pull\s?back|dip|retest|support|breakout|breaks|reclaim)\b(?![^$;,()]{0,20}\$)", re.IGNORECASE
 )
 _UNTIL_RE = re.compile(r"\b(?:until|unless|before)\b", re.IGNORECASE)
-# Figures that describe the market ("spot $150", "3% above VWAP $118", "support at $115"), not a price to act on.
+# Figures that describe the market ("spot $150", "3% above VWAP $118", "VWAP support at $115", "50-day at $115"), not a
+# price to act on. "near support", "pullback to support" and "if support" name a level to act on, so those words end it.
 _DESCRIBED_LEVEL_RE = re.compile(
-    r"\W*(?:(?:key|major|next|nearest|strong)\s+)*(?:support|resistance|hold(?:s|ing)\s+above)\b", re.IGNORECASE
+    r"^\W*(?:(?:key|major|next|nearest|strong)\s+)*hold(?:s|ing)\s+above\b"
+    r"|(?:^|\b(?:with|has|have|given)\b(?!-))[^\w$]*"
+    r"(?:(?!(?:at|near|around|to|towards?|into|on|onto|from|off|if|when|once|until|unless|after|above|below|over|under"
+    r"|buy|add|accumulate|enter|entry|limit|bid|order|dips?|pull\w*|retests?|reclaims?|breaks?|breakout|clears?"
+    r"|stop|target|sell|trim|exit|profit)\b)\w[\w-]*\s+){0,4}"
+    r"(?:(?:support|resistance)\b"
+    r"|(?:vwap|sma|ema|(?:\d+-)?day|average|wall|flip|poc)\b(?:\s+(?:is|sits|at|near|around|level|line)\b){0,3}[^\w$]{0,5}$)",
+    re.IGNORECASE,
 )
 _QUOTE_RE = re.compile(r"\b(?:spot|current(?:ly)?|trading|last)\b|\d\s?%\s+(?:above|below|over|under)\b", re.IGNORECASE)
 _TRADE_VALUE_SUFFIX_RE = re.compile(r"^\s*(?:total|notional|worth|position|of\s+(?:stock|shares))\b", re.IGNORECASE)
@@ -408,6 +416,31 @@ _EXIT_LEAD_IN_RE = re.compile(
     r"(?:\b(?:with|a|an|the|if|when|once|on|it|price|hard|protective|initial|trailing|and|your|set|use|until|unless|after|upon)\b\s*)+$",
     re.IGNORECASE,
 )
+# "a stop below VWAP once CPI clears": the stop has its level already, so what follows is the buy's own condition.
+# "Stop at $112 after the fill" and "stop at breakeven after T1" are about the stop, not the buy.
+_WAIT_AFTER_STOP = (
+    r"(?:once|after|following|pending|provided|only|subject\s+to)\b"
+    r"(?!\s+(?:(?:the|we|it|is|order|are|has|been)\s+){0,3}(?:fill\w*|entry|entered|purchase\w*|bought|execut\w*|t[123]|targets?)\b)"
+)
+_STOP_THEN_WAIT_RE = re.compile(
+    r"((?:(?<!buy[- ])\bstop(?:[- ]loss)?|\bSL|\bexit|\binvalidat\w*)\s+(?:below|under|at)"
+    r"(?:\s+(?!(?:once|after|following|pending|provided|only|subject|breakeven|cost|if|when|until|unless)\b)[^\s;,()$]+){1,4})"
+    rf"\s+(?={_WAIT_AFTER_STOP})",
+    re.IGNORECASE,
+)
+# One clause saying that the buy cannot be made. That outranks "at market" and a limit that was met. The clause must
+# be about money or a limit on this buy: "no cash drag" and "does not exceed the position cap" are not.
+_CANNOT_BUY_RE = re.compile(
+    r"\b(?:insufficient|inadequate|not\s+enough|no|lack\s+of|lacks|lacking|out\s+of)\s+"
+    r"(?:(?:available|free|spare|remaining|settled)\s+)?(?:cash|funds|funding|capital|buying\s+power)"
+    r"(?:\s+(?:available|left|remaining|to\s+\w+|for\s+(?:this|it|the)(?:\s+\w+)?))?\s*$"
+    r"|\b(?:cannot|can\s+not|can['\u2019]t)\s+(?:be\s+(?:funded|afforded|bought|executed)|(?:afford|fund)\b)"
+    r"|\bnot\s+(?:affordable|funded|permitted|allowed)(?:\s+(?:by|under|per)\b|\s*$)"
+    r"|(?<!no )\bcash\s+floor\s+(?:is\s+)?(?:breached|hit|reached|prevents?|binding)\b"
+    r"|^\W*(?:(?:this|it|would)\s+){0,2}(?:exceeds?|breach(?:es)?)\s+(?:the\s+)?(?:(?:position|exposure|concentration|sector|size|cash)\s+)?"
+    r"(?:limit|cap|budget)\b",
+    re.IGNORECASE,
+)
 # Conditions a single price cannot prove.
 _MORE_THAN_PRICE_RE = re.compile(
     r"\b(?:clos(?:e|es|ing)|volume|rvol|confirm(?:s|ation)?|vwap|earnings|cpi|fomc|vix|rsi)\b", re.IGNORECASE
@@ -420,7 +453,10 @@ def _direction(action: str) -> str:
 
 def _price_role(context: str, suffix: str, sell_side: bool) -> Tuple[Optional[str], Optional[str]]:
     """(role, comparator) of one $ figure, from the words beside it. (None, None) when nothing says what it is."""
-    if _QUOTE_RE.search(context) or (not sell_side and _DESCRIBED_LEVEL_RE.match(context)):
+    if _QUOTE_RE.search(context) or (
+        not sell_side and _DESCRIBED_LEVEL_RE.search(context)
+        and not _STOP_RE.search(context) and not _TARGET_RE.search(context)
+    ):
         return "quote", None
     up, down = _UP_RE.search(context), _DOWN_RE.search(context)
     if not sell_side and _BUY_STOP_RE.search(context):
@@ -431,6 +467,9 @@ def _price_role(context: str, suffix: str, sell_side: bool) -> Tuple[Optional[st
         return ("limit" if sell_side else "trigger"), ">="
     if not sell_side and _CAP_RE.search(context) and not _UNTIL_RE.search(context):
         return "max_price", "<="
+    if not sell_side and _STOP_RE.search(context) and re.search(r"\bbreak-?even\b", context, re.IGNORECASE):
+        # "stop moves to breakeven after T1 at $150": the figure says when the stop moves, not where it is.
+        return ("target", None) if _TARGET_RE.search(context) else ("quote", None)
     if _STOP_RE.search(context):
         return ("trigger", "<=") if sell_side else ("stop", None)
     if _TARGET_RE.search(context):
@@ -476,6 +515,8 @@ def _buy_condition(body: str, levels: Dict[str, str], unexplained: bool, now: bo
     now = now or any(_NOW_RE.search(c) for c in orders)
     if "trigger" in levels or _WAIT_RE.search(text) or (not now and _NEEDS_RE.search(text)):
         return "CONDITIONAL"
+    if any(_CANNOT_BUY_RE.search(c) for c in _CLAUSE_CUT_RE.split(body)):
+        return "UNCLEAR"
     if "limit" in levels or "max_price" in levels:
         return "LIMIT"
     if unexplained:
@@ -511,6 +552,8 @@ def _read_price_terms(action: str, body: str, waiting: bool = False, now: bool =
     """
     sell_side = action in SELL_SIDE_ACTIONS
     sell_now = sell_side and bool(_NOW_RE.search(body))
+    if not sell_side:
+        body = _STOP_THEN_WAIT_RE.sub(r"\1; ", body)
     levels: Dict[str, str] = {}
     trigger_op: Optional[str] = None
     unexplained = bool(re.search(r"\$\s?\d{7,}", body))
@@ -617,8 +660,8 @@ def evaluate_price_condition(reco: Dict[str, Any], spot: Any) -> Optional[str]:
         return "NOT_EVALUABLE"
     if not all(price >= lvl if op == ">=" else price <= lvl for lvl, op in tests):
         return "AWAITING_TRIGGER"
-    # A condition with no price of its own ("limit $125, on hold") is not proved by the limit being met.
-    unproved = reco.get("needs_more_than_price") or (condition == "CONDITIONAL" and "trigger" not in levels)
+    # A limit being met does not prove a condition with no price of its own ("on hold", "insufficient cash").
+    unproved = reco.get("needs_more_than_price") or (condition != "LIMIT" and "trigger" not in levels)
     return "NOT_EVALUABLE" if unproved else "CONDITION_MET"
 
 

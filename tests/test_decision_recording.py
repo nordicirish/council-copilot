@@ -335,6 +335,11 @@ class TestPriceTerms(unittest.TestCase):
             "do not deploy capital; 5 sh planned", "limit $125, trade suspended", "limit $125, on hold", "not now",
             "5 sh; cash floor blocks this add", "5 sh; do not deploy capital", "5 sh, cancelled", "5 sh, Monday",
             "buy 5 sh at the open", "limit $125; cash floor blocks this add", "no new positions",
+            "5 sh with a stop below VWAP once CPI clears", "5 sh, stop below VWAP after earnings",
+            "5 sh with a stop below VWAP once it reclaims $125", "buy 5 sh at market; insufficient cash",
+            "buy 5 sh at market; no cash available", "buy 5 sh now; exceeds position limit",
+            "buy 5 sh at market; cannot be funded", "limit $125, 5 sh; insufficient cash",
+            "buy 5 sh at market; cash floor breached", "buy 5 sh now, only while it holds above $125",
         ):
             with self.subTest(body=body):
                 scored, _, _ = extract(f"- **[ADD] NVDA** — {body}")
@@ -346,7 +351,9 @@ class TestPriceTerms(unittest.TestCase):
         for body in ("", " — 10 sh, stop $112, target $160", " — buy 5% now", " — starter position", " — at market, stop below $100",
                      " — buy 10 sh; stop if it closes below $100", " — never add to losers; buy 5 sh now",
                      " — no position currently; buy 5 sh at market", " — buy 5 sh now; support at $115",
-                     " — buy 5 sh now; resistance at $130", " — buy 5 sh now, holding above $115"):
+                     " — buy 5 sh now; resistance at $130", " — buy 5 sh now, holding above $115",
+                     " — buy 5 sh now; VWAP support at $115", " — buy 5 sh at market; 50-day at $115",
+                     " — buy 5 sh now — no room above resistance", " — 5 sh now; stop if it closes below the 50-day"):
             with self.subTest(body=body):
                 self.assertEqual(one(f"- **[BUY] NVDA**{body}").get("price_condition"), "UNCONDITIONAL")
         for body in ("once it reclaims the 50-day SMA with a stop at $110", "above the 200-day SMA", "10 sh after earnings",
@@ -357,6 +364,22 @@ class TestPriceTerms(unittest.TestCase):
         for body in ("strong momentum", "up 5% this week", "limit $0.00", "limit $99999999"):
             with self.subTest(body=body):
                 self.assertEqual(one(f"- **[BUY] NVDA** — {body}")["price_condition"], "UNCLEAR")
+
+    def test_ordinary_wording_does_not_withhold_a_buy(self):
+        for body in ("does not exceed the position cap", "no cash drag", "no capital raise expected", "no cash floor breach",
+                     "insufficient sellers overhead", "earnings beat over the Street limit", "stop set after fill at $112",
+                     "stop to be placed once filled at $112", "stop moves to breakeven after T1 at $150",
+                     "raise stop to breakeven once it clears $130"):
+            with self.subTest(body=body):
+                item = one(f"- [ADD] NVDA — buy 5 sh limit $121; {body}")
+                self.assertEqual((item["price_condition"], item["levels"]["limit"]), ("LIMIT", "121"), item)
+                self.assertEqual(db.evaluate_price_condition(item, 120), "CONDITION_MET")
+
+    def test_stop_or_target_at_a_described_level_keeps_its_role(self):
+        for body, levels in (("limit $121, SL VWAP $115", {"limit": "121", "stop": "115"}),
+                             ("limit $121, T1 resistance at $130", {"limit": "121", "target": "130"})):
+            with self.subTest(body=body):
+                self.assertEqual(one(f"- [ADD] NVDA — {body}")["levels"], levels)
 
     def test_counts_after_a_price_are_not_ranges(self):
         for bullet, levels in (
@@ -398,7 +421,13 @@ class TestPriceTerms(unittest.TestCase):
         self.assertEqual([r["ticker"] for r in extract("- BUY ON near $70", "- [ADD] ON", known=known)[0]], ["ON", "ON"])
 
     def test_described_support_is_not_the_buy_level(self):
-        for word, levels in (("buy 5 sh now; support at $115", {}), ("near support at $95", {"trigger": "95"})):
+        for word, levels in (
+            ("buy 5 sh now; support at $115", {}), ("near support at $95", {"trigger": "95"}),
+            ("buy 5 sh now; VWAP support at $115", {}), ("buy 5 sh now with VWAP support at $115", {}),
+            ("buy 5 sh now; call wall at $130", {}), ("pullback to VWAP support at $115", {"trigger": "115"}),
+            ("if VWAP support at $115 holds", {"trigger": "115"}), ("at VWAP $115", {"limit": "115"}),
+            ("5 sh with a stop below VWAP once it reclaims $125", {"trigger": "125"}),
+        ):
             with self.subTest(word=word):
                 self.assertEqual(one(f"- [ADD] NVDA — {word}")["levels"], levels)
 
@@ -411,7 +440,8 @@ class TestPriceTerms(unittest.TestCase):
 
     def test_long_input_is_read_quickly_and_does_not_raise(self):
         started = time.perf_counter()
-        for bullet in ("[BUY] NVDA " + "stop $1 " * 3000, "[BUY] NVDA " + "a " * 8000 + "x stop", "[SELL] NVDA " + "$1 " * 4000):
+        for bullet in ("[BUY] NVDA " + "stop $1 " * 3000, "[BUY] NVDA " + "a " * 8000 + "x stop", "[SELL] NVDA " + "$1 " * 4000,
+                       "[BUY] NVDA " + "with-" * 8000 + " $1", "[BUY] NVDA " + "stop x " * 8000 + "$1"):
             extract("- " + bullet)
         for head in ("- [BUY]", "- [BUY ON TRIGGER]", "- DO NOT BUY", "- [A BUY B]"):
             extract(head + " " * 20000 + "x")
@@ -904,6 +934,18 @@ class TestChatEndpointWiring(_IsolatedChatTestMixin, unittest.TestCase):
                 self.assertEqual(fired[ticker]["recommended_action"], call)
                 self.assertEqual(db.infer_alert_action(fired[ticker]), direction)
                 self.assertNotIn("council_halted", rows[ticker]["votes"])
+
+    def test_described_support_does_not_make_the_alert_a_buy(self):
+        rows = self.chat(HEADING + "- [ADD] NVDA — buy 5 sh now; VWAP support at $95")
+        self.assertEqual(rows["NVDA"]["votes"]["price_condition"], "UNCONDITIONAL")
+        monitor = web_server.ALERT_MONITOR
+        monitor.evaluate_snapshot(snapshot({"NVDA": 100.0})["tickers"], now_ts=NOON_TS)
+        events = [e for e in monitor.evaluate_snapshot(snapshot({"NVDA": 94.0})["tickers"], now_ts=NOON_TS + 600)
+                  if e.get("source") == "council"]
+        self.assertTrue(events)
+        for event in events:
+            self.assertIsNone(event.get("recommended_action"))
+            self.assertEqual(db.infer_alert_action(event), "TRIM")
 
     def test_halted_turn_is_recorded_as_halted_and_arms_nothing(self):
         payload = json.dumps({"EXECUTION_PAYLOAD": {"runtime_flags": {"halt_active": True}}})
