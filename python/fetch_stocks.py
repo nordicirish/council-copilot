@@ -58,6 +58,7 @@ from scipy.stats import norm
 # Bare import first so the cooldown is one process-wide instance shared with vanna_scheduler.
 try:
     from yahoo_throttle import YAHOO_THROTTLE, is_rate_limit_error
+    from spy_gamma import GEX_MAX_AGE_SECONDS, epoch_to_utc_iso
     from options_gex import (
         _GEX_REQUIRED_KEYS,
         _bs_d1_vec,
@@ -71,6 +72,7 @@ try:
     )
 except ImportError:  # pragma: no cover - package-mode import
     from python.yahoo_throttle import YAHOO_THROTTLE, is_rate_limit_error
+    from python.spy_gamma import GEX_MAX_AGE_SECONDS, epoch_to_utc_iso
     from python.options_gex import (
         _GEX_REQUIRED_KEYS,
         _bs_d1_vec,
@@ -512,7 +514,7 @@ def get_market_data_result_applicator() -> BackgroundResultApplicator:
 
 # Max age of fetched option chains: older GEX results are not published and cached chains are
 # no longer recomputed against live spot.
-GEX_REFRESH_TTL_SECONDS = 1800
+GEX_REFRESH_TTL_SECONDS = GEX_MAX_AGE_SECONDS
 # How often option chains are refetched from Yahoo (checked on heavy cycles). Yahoo's free
 # option data is ~15 min delayed and open interest updates daily, so fetching faster buys
 # little; GEX is instead recomputed every cycle from cached chains + live spot (no requests).
@@ -8020,6 +8022,8 @@ def run_daemon():
                     "net_gex_total": _raw_gex,
                     "gex_exposure": _raw_gex,  # Normalized GEX exposure (position-level scaling done by SSoT Gem)
                     "dealer_posture": _dealer_posture,  # gem_trading_rules/rules.md > dealer_posture_logic
+                    # When SPY's option chains were fetched (its posture drives MANDATE_48); None = unknown
+                    **({"gex_fetched_at_utc": epoch_to_utc_iso(cache.last_gex_fetch.get(sym))} if sym == "SPY" else {}),
                     "gamma_flip_price": float(to_float(gex_data.get('flip_price'), default=0.0) or 0.0),
                     "inventory_velocity_delta": float(to_float(gex_data.get('inventory_velocity_delta'), default=0.0) or 0.0),
                     "gex_slope": float(to_float(gex_data.get('gex_slope'), default=0.0) or 0.0),

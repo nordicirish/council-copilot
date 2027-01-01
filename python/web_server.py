@@ -140,7 +140,7 @@ try:
     from alert_monitor import ALERT_MONITOR, extract_hold_tickers_from_chat, extract_triggers_from_chat
     from alert_sentinel import ALERT_SENTINEL
     from news_alert_monitor import NEWS_ALERT_MONITOR
-    from analytics_engine import ANALYTICS_ENGINE
+    from analytics_engine import ANALYTICS_ENGINE, spy_gamma_reading_for
     from event_reaction import compute_event_reactions
     from portfolio_risk import compute_portfolio_risk
     from decision_backtester import (
@@ -177,7 +177,7 @@ except ImportError:
     from python.alert_monitor import ALERT_MONITOR, extract_hold_tickers_from_chat, extract_triggers_from_chat
     from python.alert_sentinel import ALERT_SENTINEL
     from python.news_alert_monitor import NEWS_ALERT_MONITOR
-    from python.analytics_engine import ANALYTICS_ENGINE
+    from python.analytics_engine import ANALYTICS_ENGINE, spy_gamma_reading_for
     from python.event_reaction import compute_event_reactions
     from python.portfolio_risk import compute_portfolio_risk
     from python.decision_backtester import (
@@ -2348,6 +2348,9 @@ def chat_endpoint(req: ChatRequest):
                     rates_credit_stress=rates_credit_stress,
                     sector_rotation=sector_rotation_summary,
                     qualitative_grounding=council_context.news_grounding(grounding, slim_tickers, headlines_only=True),
+                    spy_gamma_reading=spy_gamma_reading_for(
+                        live_state.get("tickers"), live_state.get("status"), time.time()
+                    ),
                 )
                 framework.log(f"[System] DATA_PACKET injected: {len(slim_tickers)} tickers, {len(portfolio)} positions.")
             except Exception as enrichment_err:

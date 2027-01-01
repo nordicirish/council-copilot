@@ -199,6 +199,7 @@ def build_subagent_prehydration_json(
     rates_credit_stress: Optional[Dict[str, Any]] = None,
     sector_rotation: Optional[Dict[str, Any]] = None,
     qualitative_grounding: Optional[Dict[str, Any]] = None,
+    spy_gamma_reading: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Build a compact JSON snapshot injected into council subagents to avoid Turn-1 data fetches."""
     compact_tickers: List[Dict[str, Any]] = []
@@ -246,6 +247,8 @@ def build_subagent_prehydration_json(
         snapshot["ssot"] = slim_ssot
     if isinstance(fx_snapshot, dict) and fx_snapshot:
         snapshot["fx"] = fx_snapshot
+    if isinstance(spy_gamma_reading, dict) and spy_gamma_reading:
+        snapshot["spy_gamma_reading"] = spy_gamma_reading
     if isinstance(rates_credit_stress, dict) and rates_credit_stress:
         snapshot["rates_credit_stress"] = rates_credit_stress
     if isinstance(sector_rotation, dict) and sector_rotation:
@@ -3027,6 +3030,8 @@ class AgentFramework:
                                     sliced_data["ssot"] = strip_ssot_history(data["ssot"])
 
                                 if name == "GEX Engine":
+                                    if "spy_gamma_reading" in data:
+                                        sliced_data["spy_gamma_reading"] = data["spy_gamma_reading"]
                                     if "tickers" in data:
                                         sliced_data["tickers"] = [
                                             {

@@ -60,6 +60,7 @@ try:
     from portfolio_risk import MARKET_TICKER, daily_closes
     from sec_edgar import DILUTION_FORMS, FILINGS_TTL_SEC, _is_within_72h
     from size_limits import LOOKBACK_SESSIONS, _limit as compute_merton_limit
+    from spy_gamma import spy_gamma_reading
     from thresholds import (
         MACRO_CALENDAR_TIER1_HOURS,
         VIX_BULL_QUIET_CEILING,
@@ -98,6 +99,7 @@ except ImportError:
     from python.portfolio_risk import MARKET_TICKER, daily_closes
     from python.sec_edgar import DILUTION_FORMS, FILINGS_TTL_SEC, _is_within_72h
     from python.size_limits import LOOKBACK_SESSIONS, _limit as compute_merton_limit
+    from python.spy_gamma import spy_gamma_reading
     from python.thresholds import (
         MACRO_CALENDAR_TIER1_HOURS,
         VIX_BULL_QUIET_CEILING,
@@ -710,23 +712,6 @@ _UNCHECKED_GATE_NAMES = {
 }
 
 
-def _spy_gamma_reading(
-    regime_obj: Mapping[str, Any], fetched_at: Any, max_age_sec: Any, now_ts: float
-) -> Dict[str, Any]:
-    """Whether SPY has a gamma reading and how old its option chains are. An age that cannot be proven is never current."""
-    # The feed fills in 0 / NEUTRAL when SPY has no options data, so that pair is not a reading.
-    posture = str(regime_obj.get("spy_dealer_posture") or "").strip().upper()
-    net_gex = _dec(regime_obj.get("spy_net_gex"))
-    if posture not in ("LONG_GAMMA", "SHORT_GAMMA") and (net_gex is None or net_gex == 0):
-        return {"status": "MISSING", "as_of_utc": None}
-    fetched, max_age = _pos_dec(fetched_at), _pos_dec(max_age_sec)
-    age = float(Decimal(str(now_ts)) - fetched) if fetched is not None else None
-    if age is None or max_age is None or age < -60:
-        return {"status": "UNKNOWN_AGE", "as_of_utc": None}
-    as_of = datetime.fromtimestamp(float(fetched), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"status": "CURRENT" if age < float(max_age) else "OLD", "as_of_utc": as_of}
-
-
 def _unchecked_gates(
     regime_obj: Mapping[str, Any], new_buy_limits: Mapping[str, Any], active_veto_ids: Set[str], spy_gamma_status: str
 ) -> List[Dict[str, Any]]:
@@ -826,7 +811,7 @@ def evaluate_entry_opportunities(
     blocking_global_ids = {str(v.get("rule_id") or "GLOBAL_VETO").strip().upper() for v in blocking_global_vetoes}
 
     new_buy_limits = bundle.get("new_buy_limits") if isinstance(bundle.get("new_buy_limits"), Mapping) else {}
-    spy_gamma = _spy_gamma_reading(regime_obj, spy_gamma_fetched_at, spy_gamma_max_age_sec, now_ts)
+    spy_gamma = spy_gamma_reading(regime_obj, spy_gamma_fetched_at, spy_gamma_max_age_sec, now_ts)
     unchecked_gates = _unchecked_gates(regime_obj, new_buy_limits, blocking_global_ids, spy_gamma["status"])
     global_size_cap = _pos_dec(new_buy_limits.get("size_cap"))
     blocked_setups = {str(s).strip().upper() for s in (new_buy_limits.get("blocked_setups") or ()) if str(s).strip()}

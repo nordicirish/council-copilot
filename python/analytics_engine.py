@@ -21,11 +21,13 @@ try:
     from macro_calendar import get_macro_calendar_status
     from colab_calibration import get_artifact_status, load_colab_artifact
     from sec_risk_overrides import annotate_sec_nlp_tickers
+    from spy_gamma import council_spy_gamma_reading
     import bond_stress
 except ImportError:
     from python.macro_calendar import get_macro_calendar_status
     from python.colab_calibration import get_artifact_status, load_colab_artifact
     from python.sec_risk_overrides import annotate_sec_nlp_tickers
+    from python.spy_gamma import council_spy_gamma_reading
     from python import bond_stress
 
 try:
@@ -128,6 +130,13 @@ def _is_macro_row_usable(row: Dict[str, Any], market_status: str) -> bool:
             price = _safe_float(row.get("price"))
             return price is not None and price > 0
     return False
+
+
+def spy_gamma_reading_for(tickers: Any, market_status: Any, now_ts: float) -> Dict[str, Any]:
+    """The SPY gamma reading's age for Council data sent without the full analytics bundle."""
+    rows = [t for t in _thaw(tickers) or [] if isinstance(t, dict)]
+    spy_row = next((t for t in reversed(rows) if str(t.get("ticker") or "").strip().upper() == "SPY"), {})
+    return council_spy_gamma_reading(classify_regime(rows, str(market_status or "UNKNOWN").upper()), spy_row, now_ts)
 
 
 _VALUATION_FIELDS = (
@@ -1073,6 +1082,8 @@ class AnalyticsEngine:
 
         regime = classify_regime(tickers, market_status=market_status)
         global_vetoes = self._evaluate_global_vetoes(regime)
+        # Added after the vetoes: it tells the reader how old the SPY reading is and gates nothing.
+        regime["spy_gamma_reading"] = council_spy_gamma_reading(regime, by_sym.get("SPY", {}), now_ny.timestamp())
 
         ms = ssot.get("mutable_state", ssot) if isinstance(ssot, dict) and isinstance(ssot.get("mutable_state"), dict) else (ssot if isinstance(ssot, dict) else {})
         portfolio_rows = ms.get("portfolio_snapshot", []) if isinstance(ms, dict) else []
@@ -1398,6 +1409,7 @@ class AnalyticsEngine:
             "VVIX": reg["vvix"],
             "SPY_Dealer_Posture": reg["spy_dealer_posture"],
             "SPY_Net_GEX": reg["spy_net_gex"],
+            "SPY_Gamma_Reading": reg["spy_gamma_reading"],
             "Global_Vetoes": bundle["global_vetoes"],
             "New_Buy_Limits": bundle["new_buy_limits"],
             "Rationale": reg["rationale"],
@@ -1441,6 +1453,7 @@ class AnalyticsEngine:
             "as_of_ny": bundle["as_of_ny"],
             "spy_dealer_posture": bundle["regime"]["spy_dealer_posture"],
             "spy_short_gamma": bundle["regime"]["spy_dealer_posture"] == "SHORT_GAMMA",
+            "spy_gamma_reading": bundle["regime"]["spy_gamma_reading"],
             "global_vetoes": bundle["global_vetoes"],
             "tickers": gex_rows,
         }

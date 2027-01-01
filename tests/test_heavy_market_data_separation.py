@@ -1772,6 +1772,37 @@ class TestStage223Finding3DaemonCoordinatorShutdown(_HeavyMarketDataTestBase):
 
         mock_heavy.shutdown.assert_called_once_with(timeout=5.0)
 
+    def test_spy_row_publishes_its_gamma_reading_with_its_fetch_time(self):
+        rows = []
+
+        def capture(data, *args, **kwargs):
+            rows.extend(dict(row) for row in data)
+            return {"tickers": []}
+
+        mock_heavy = MagicMock()
+        mock_heavy.shutdown.return_value = True
+        with contextlib.ExitStack() as stack:
+            self._setup_daemon_mocks(stack, mock_heavy)
+            stack.enter_context(patch.object(fs, "_load_ssot_tickers", return_value=["SPY", "AAPL"]))
+            stack.enter_context(patch.object(fs, "build_daemon_final_output", side_effect=capture))
+            for name, values in (
+                ("prices", {"SPY": 600.0, "AAPL": 200.0}),
+                ("price_validity", {"SPY": "VALID", "AAPL": "VALID"}),
+                ("gex", {"SPY": {"net_gex": -1.5}, "AAPL": {"net_gex": 2.0}}),
+                ("last_gex_fetch", {"SPY": 1_700_000_000.0, "AAPL": 1_700_000_000.0}),
+            ):
+                stack.enter_context(patch.dict(getattr(fs.cache, name), values))
+            stack.enter_context(patch.object(fs.t_time, "sleep", side_effect=self._StopLoop()))
+            try:
+                fs.run_daemon()
+            except self._StopLoop:
+                pass
+
+        by_symbol = {row["ticker"]: row for row in rows}
+        self.assertEqual(by_symbol["SPY"]["dealer_posture"], "SHORT_GAMMA")
+        self.assertEqual(by_symbol["SPY"]["gex_fetched_at_utc"], "2023-11-14T22:13:20Z")
+        self.assertNotIn("gex_fetched_at_utc", by_symbol["AAPL"])
+
     def test_f3_02_keyboard_interrupt_triggers_shutdown_cleanly(self):
         mock_heavy = MagicMock()
         mock_heavy.shutdown.return_value = True

@@ -8,6 +8,11 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Feature: the Council now sees how old the SPY gamma reading is (`python/spy_gamma.py`, `python/analytics_engine.py`, `python/fetch_stocks.py`, `python/agent_framework.py`, `python/tools.py`, `python/web_server.py`)
+- New `spy_gamma_reading` in the Council's data: `CURRENT`, `OLD`, `UNKNOWN_AGE`, `NOT_USED` (SPY has no usable price quote, so the veto ignored its gamma) or `MISSING`, when the SPY option data was fetched, its age and limit in minutes, and a short note when it is not current. It is in `precomputed_analytics.regime` (web chat, command line and `refresh_analytics`), the Regime and GEX engine replies, the live context attached for Council subagents, and `get_market_data`.
+- The fetch time is published on the SPY row together with its posture (`gex_fetched_at_utc`).
+- Information only: the MANDATE_48 veto, every other gate, and all thresholds, rules and Council instructions are unchanged.
+
 ### Fix: an old SPY gamma reading no longer counts as checked (`python/entry_planner.py`, `python/web_server.py`, `static/entry_planner.js`)
 - The Entry Opportunity Planner now treats SPY option data older than the feed's own 30-minute limit, or of unknown age, as **not checked**, and shows when it was fetched. Before, a reading never expired there.
 - An active SPY short-gamma buy freeze stays in force on old data and is labelled as such. Veto rules, thresholds and the data sent to the Council are unchanged.

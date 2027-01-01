@@ -561,7 +561,7 @@ class TestUncheckedGates(unittest.TestCase):
         def unchecked(posture, gex, rates):
             regime = ae.classify_regime([row("^VIX"), row("^VVIX"), row("SPY", dealer_posture=posture, net_gex_total=gex)], "OPEN")
             vetoes = {v["rule_id"] for v in ae.AnalyticsEngine._evaluate_global_vetoes(regime)}
-            reading = ep._spy_gamma_reading(regime, 1000, 1800, 1060)
+            reading = ep.spy_gamma_reading(regime, 1000, 1800, 1060)
             return [g["rule_id"] for g in ep._unchecked_gates(regime, ae.compute_new_buy_limits(rates, None), vetoes, reading["status"])]
 
         self.assertEqual(unchecked("NEUTRAL", 0.0, None), ["MANDATE_48", "A-3"])

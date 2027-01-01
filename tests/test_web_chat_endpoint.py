@@ -855,7 +855,10 @@ class TestStage332ContextAndTokenEfficiency(_IsolatedChatTestMixin, unittest.Tes
             ],
         }
 
-        with patch_global_state(populated_state):
+        build_context = web_server.agent_framework.build_subagent_prehydration_json
+        with patch_global_state(populated_state), patch.object(
+            web_server.agent_framework, "build_subagent_prehydration_json", side_effect=build_context
+        ) as subagent_context:
             res = web_server.chat_endpoint(web_server.ChatRequest(message="Check compact DATA_PACKET"))
 
         self.assertEqual(res["status"], "success")
@@ -894,6 +897,9 @@ class TestStage332ContextAndTokenEfficiency(_IsolatedChatTestMixin, unittest.Tes
         rcs = compact_parsed["rates_credit_stress"]
         self.assertIn(rcs["state"], {"CALM", "WATCH", "WARNING", "UNAVAILABLE"})
         self.assertIn("Rule A-3 applies", rcs["note"])
+        # The SPY row has a gamma value but no fetch time, and both the packet and the subagents are told so.
+        self.assertEqual(compact_parsed["precomputed_analytics"]["regime"]["spy_gamma_reading"]["status"], "UNKNOWN_AGE")
+        self.assertEqual(subagent_context.call_args.kwargs["spy_gamma_reading"]["status"], "UNKNOWN_AGE")
 
     @patch("web_server.get_chart_parts", return_value=([], []))
     @patch("tool_dispatcher.GLOBAL_TOOL_DISPATCHER.execute_multi_turn_session")
