@@ -3,11 +3,13 @@ Time-of-day context for fired alerts: scheduled US data releases and the Europea
 
 Context only: these tags never block, delay or change an alert. They tell the Owner that a level was
 hit during a window known for whipsaw, so the move deserves a second look before acting.
+
+Also holds the trading-day check shared by the jobs that run after the close.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, time as dtime, timedelta
+from datetime import date, datetime, time as dtime, timedelta
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
@@ -30,6 +32,24 @@ TEN_AM_END = dtime(10, 10)
 # few weeks when US and UK clocks change on different dates. Derived from the London clock, never hardcoded.
 EUROPE_CLOSE_LONDON = dtime(16, 30)
 EUROPE_CLOSE_WINDOW_MIN = 10
+
+
+def is_trading_day(day: date) -> bool:
+    """Whether the US market has a session on `day`: not a weekend or an exchange holiday."""
+    if day.weekday() >= 5:
+        return False
+    try:
+        from fetch_stocks import is_market_holiday
+    except ImportError:
+        from python.fetch_stocks import is_market_holiday
+    return not is_market_holiday(day)
+
+
+def latest_trading_day(day: date) -> date:
+    """`day` itself when the US market has a session on it, otherwise the last session before it."""
+    while not is_trading_day(day):
+        day -= timedelta(days=1)
+    return day
 
 
 def european_close_et(day: datetime) -> datetime:

@@ -12,6 +12,11 @@ from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
+try:
+    from market_timing import latest_trading_day
+except ImportError:
+    from python.market_timing import latest_trading_day
+
 NY_TZ = ZoneInfo("America/New_York")
 SETTINGS_PATH = os.path.join("cache", "target_settings.json")
 SCALES = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6]
@@ -101,12 +106,10 @@ def daily_climbs(ticker: str, last_day: date) -> List[float]:
 
 
 def last_session(now: datetime) -> date:
-    """The latest weekday whose session has ended (16:15 New York, so the final prices are in)."""
+    """The latest trading day (no weekends or exchange holidays) whose session has ended (16:15 New York, so the final prices are in)."""
     now = now.astimezone(NY_TZ)
     day = now.date() if (now.hour, now.minute) >= (16, 15) else now.date() - timedelta(days=1)
-    while day.weekday() >= 5:
-        day -= timedelta(days=1)
-    return day
+    return latest_trading_day(day)
 
 
 def run(tickers: List[str], store: Any, last_day: date, climbs: Callable[[str, date], List[float]] = daily_climbs) -> List[str]:

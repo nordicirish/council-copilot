@@ -142,7 +142,7 @@ Heavy cross-sectional and NLP computations can run on Colab GPUs via **Model Con
 | `COLAB_MCP_BEARER_TOKEN` | *(empty)* | OAuth bearer token required when `COLAB_MCP_MODE=http` |
 | `COLAB_MCP_TIMEOUT_SEC` | `600` | Per-job timeout in seconds |
 | `DECISION_LOG_RETENTION_DAYS` | `90` | Rolling delete: decision-log rows older than this many days are removed at startup and daily; `0` keeps everything |
-| `PORTFOLIO_SNAPSHOT_AUTO` | `1` | Automated 16:30 ET Mon–Fri end-of-day portfolio close snapshots + startup catch-up; set `0` to disable |
+| `PORTFOLIO_SNAPSHOT_AUTO` | `1` | Automated 16:30 ET trading-day end-of-day portfolio close snapshots + startup catch-up; set `0` to disable |
 | `VANNA_AUTO_REFRESH` | `1` | Local Options Flow / vanna: option chains every 15 min (paced, Yahoo 429 cooldown) and live-spot recompute every 60 s during market hours (and a fetch at startup if stale); set `0` to disable |
 | `COLAB_AUTO_RUN_ON_STARTUP` | `0` | Set `1` to auto-run missing/stale Colab jobs on server startup (default: run manually via **▶ Refresh All Cloud Insights**) |
 | `COLAB_MCP_PERSISTENT_SESSION` | `1` | Keeps one `colab-mcp` process + linked Colab browser tab for the whole server run in `stdio` mode (`0` = fresh session per run) |

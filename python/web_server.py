@@ -5433,14 +5433,14 @@ def main() -> int:
         log=framework.log,
     )
 
-    # Post-close (16:30 ET Mon-Fri) automated Daily EOD Portfolio Snapshot & backfill catch-up.
+    # Post-close (16:30 ET on trading days) automated Daily EOD Portfolio Snapshot & backfill catch-up.
     portfolio_performance.start_eod_scheduler(
         get_persistence_service,
         live_quote_provider=lambda sym: _live_quote_maps()[0].get(sym),
         log=framework.log,
     )
 
-    # Post-close (16:30 ET Mon-Fri) automated Daily Review: stages proposals for Owner approval only.
+    # Post-close (16:30 ET on trading days) automated Daily Review: stages proposals for Owner approval only.
     daily_review.start(
         _execute_review_turn,
         has_evidence_fn=_has_daily_review_evidence,

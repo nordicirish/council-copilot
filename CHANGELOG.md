@@ -8,6 +8,11 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: the daily review and the daily target check skip market holidays (`python/daily_review.py`, `python/target_tuner.py`, `python/market_timing.py`)
+- Both treated a weekday exchange holiday as a finished session. They now use the last real session, through one trading-day check shared with the portfolio snapshots.
+- A review already saved under a holiday date is kept and not repeated; the next real session is reviewed as usual.
+- Test fix: the daily review endpoint test wrote placeholder text over the real `cache/daily_review_latest.json` and that day's archive. It now uses temporary files only.
+
 ### Fix: portfolio daily gains no longer count market holidays as trading days (`python/portfolio_performance.py`, `python/fetch_stocks.py`)
 - On an exchange holiday the 16:30 New York snapshot was saved under the holiday's date, and the gains chart showed a live "today" point. The snapshot now uses the last real session, and the chart adds no live point on a holiday.
 - The scheduler no longer re-saves a session it already has when a later holiday-dated record exists. Existing records are not removed.

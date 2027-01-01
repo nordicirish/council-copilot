@@ -65,6 +65,12 @@ class TestTargetTuner(unittest.TestCase):
         self.assertEqual(tt.last_session(datetime(2026, 12, 3, 11, 0, tzinfo=NY)), date(2026, 12, 2))
         self.assertEqual(tt.last_session(datetime(2026, 12, 7, 9, 0, tzinfo=NY)), date(2026, 12, 4))  # Monday
 
+    def test_holidays_are_not_sessions(self):
+        for when in ((2027, 1, 1, 17, 0), (2027, 1, 2, 12, 0), (2027, 1, 4, 9, 0)):
+            with self.subTest(when=when):
+                self.assertEqual(tt.last_session(datetime(*when, tzinfo=NY)), date(2026, 12, 31))
+        self.assertEqual(tt.last_session(datetime(2027, 1, 4, 16, 15, tzinfo=NY)), date(2027, 1, 4))
+
 
 if __name__ == "__main__":
     unittest.main()

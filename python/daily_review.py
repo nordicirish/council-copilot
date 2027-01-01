@@ -1,5 +1,5 @@
 """
-Automated post-close (16:30 ET Mon-Fri) Daily Trade-Lesson & Decision-Log Review.
+Automated post-close (16:30 ET on trading days) Daily Trade-Lesson & Decision-Log Review.
 
 Runs once per completed trading day after 16:30 America/New_York (with startup catch-up
 if the server was offline at the close), reusing the read-only Review Engine and staging
@@ -22,6 +22,11 @@ try:
     from atomic_io import atomic_read_json, atomic_write_json
 except ImportError:  # pragma: no cover - package-mode import
     from python.atomic_io import atomic_read_json, atomic_write_json
+
+try:
+    from market_timing import latest_trading_day
+except ImportError:  # pragma: no cover - package-mode import
+    from python.market_timing import latest_trading_day
 
 NY_TZ = ZoneInfo("America/New_York")
 REVIEW_HOUR_ET = 16
@@ -49,15 +54,23 @@ def _utc_now_iso() -> str:
 
 
 def last_review_session(now: Optional[_dt.datetime] = None) -> _dt.date:
-    """Latest Mon-Fri trading date whose 16:30 America/New_York post-close window has passed."""
+    """Latest NY trading date (no weekends or exchange holidays) whose 16:30 America/New_York post-close window has passed."""
     eff_now = (now or _dt.datetime.now(NY_TZ)).astimezone(NY_TZ)
-    if eff_now.weekday() < 5 and (eff_now.hour, eff_now.minute) >= (REVIEW_HOUR_ET, REVIEW_MINUTE_ET):
+    if (eff_now.hour, eff_now.minute) >= (REVIEW_HOUR_ET, REVIEW_MINUTE_ET):
         day = eff_now.date()
     else:
         day = eff_now.date() - _dt.timedelta(days=1)
-    while day.weekday() >= 5:
-        day -= _dt.timedelta(days=1)
-    return day
+    return latest_trading_day(day)
+
+
+def _already_reviewed(record: Dict[str, Any], now: Optional[_dt.datetime] = None) -> bool:
+    """True when the saved review is for the last session, or for a later day up to today (a holiday-dated review)."""
+    try:
+        reviewed = _dt.date.fromisoformat(str(record.get("last_review_ny_date") or ""))
+    except ValueError:
+        return False
+    today = (now or _dt.datetime.now(NY_TZ)).astimezone(NY_TZ).date()
+    return record.get("status") == "ready" and last_review_session(now) <= reviewed <= today
 
 
 def load_latest_review(latest_path: str = LATEST_PATH) -> Dict[str, Any]:
@@ -194,7 +207,7 @@ def run_daily_review(
 
     try:
         existing = load_latest_review(latest_path=latest_path)
-        if not force and existing.get("status") == "ready" and existing.get("last_review_ny_date") == target_day:
+        if not force and _already_reviewed(existing, now):
             return {
                 "status": "ready",
                 "skipped": True,
@@ -288,7 +301,7 @@ def start(
     latest_path: str = LATEST_PATH,
     archive_dir: str = ARCHIVE_DIR,
 ) -> Optional[threading.Thread]:
-    """Starts the 16:30 ET Mon-Fri background daily review scheduler (daemon thread)."""
+    """Starts the 16:30 ET trading-day background daily review scheduler (daemon thread)."""
     if not is_auto_enabled():
         if log:
             log("[Daily Review] Auto-scheduler disabled (DAILY_REVIEW_AUTO=0).")
@@ -301,7 +314,6 @@ def start(
         while not stop_wait.is_set():
             try:
                 now_ny = _dt.datetime.now(NY_TZ)
-                target_day = last_review_session(now_ny).isoformat()
                 latest = load_latest_review(latest_path=latest_path)
                 in_cooldown = (
                     _last_failure_monotonic > 0
@@ -309,7 +321,7 @@ def start(
                 )
                 if (
                     not in_cooldown
-                    and not (latest.get("status") == "ready" and latest.get("last_review_ny_date") == target_day)
+                    and not _already_reviewed(latest, now_ny)
                 ):
                     if has_evidence_fn is None or has_evidence_fn():
                         run_daily_review(
@@ -330,5 +342,5 @@ def start(
     thread = threading.Thread(target=_loop, name="daily-review-scheduler", daemon=True)
     thread.start()
     if log:
-        log("[Daily Review] Post-close scheduler active (16:30 ET Mon-Fri, with startup catch-up).")
+        log("[Daily Review] Post-close scheduler active (16:30 ET on trading days, with startup catch-up).")
     return thread

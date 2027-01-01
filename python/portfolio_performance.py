@@ -30,6 +30,11 @@ except ImportError:
     from python.fx_rates import get_eurusd as _get_live_eurusd
 
 try:
+    from market_timing import is_trading_day, latest_trading_day
+except ImportError:
+    from python.market_timing import is_trading_day, latest_trading_day
+
+try:
     from yahoo_throttle import YAHOO_THROTTLE, is_rate_limit_error
 except ImportError:
     try:
@@ -85,17 +90,6 @@ def _utc_now_iso() -> str:
     return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _is_trading_day(day: _dt.date) -> bool:
-    """Whether the US market has a session on `day`: not a weekend or an exchange holiday."""
-    if day.weekday() >= 5:
-        return False
-    try:
-        from fetch_stocks import is_market_holiday
-    except ImportError:
-        from python.fetch_stocks import is_market_holiday
-    return not is_market_holiday(day)
-
-
 def last_completed_session(now: Optional[_dt.datetime] = None) -> _dt.date:
     """Latest NY trading date (no weekends or exchange holidays) whose 16:30 America/New_York post-close settlement window has passed."""
     eff_now = (now or _dt.datetime.now(NY_TZ)).astimezone(NY_TZ)
@@ -103,9 +97,7 @@ def last_completed_session(now: Optional[_dt.datetime] = None) -> _dt.date:
         day = eff_now.date()
     else:
         day = eff_now.date() - _dt.timedelta(days=1)
-    while not _is_trading_day(day):
-        day -= _dt.timedelta(days=1)
-    return day
+    return latest_trading_day(day)
 
 
 def _q(val: Decimal, quant: Decimal = CENT) -> Decimal:
@@ -1020,7 +1012,7 @@ def build_portfolio_performance_report(
     today_str = today_ny.isoformat()
     latest_stored_date = str(all_snaps[-1]["session_date"]) if all_snaps else ""
 
-    if include_live and today_str > latest_stored_date and live_quotes and _is_trading_day(today_ny):
+    if include_live and today_str > latest_stored_date and live_quotes and is_trading_day(today_ny):
         fx_val = live_fx
         if fx_val is None:
             q = _get_live_eurusd()

@@ -1,6 +1,7 @@
 """Unit tests for automated post-close Daily Review and extracted prompt_budget/options_gex modules."""
 
 import datetime as dt
+import functools
 import json
 import os
 import sys
@@ -32,12 +33,40 @@ class TestDailyReviewScheduler(unittest.TestCase):
         self.assertEqual(daily_review.last_review_session(tue_at), dt.date(2026, 12, 22))
 
         # Saturday -> Friday
-        sat = dt.datetime(2026, 12, 26, 18, 0, tzinfo=NY_TZ)
-        self.assertEqual(daily_review.last_review_session(sat), dt.date(2026, 12, 25))
+        sat = dt.datetime(2026, 12, 19, 18, 0, tzinfo=NY_TZ)
+        self.assertEqual(daily_review.last_review_session(sat), dt.date(2026, 12, 18))
 
         # Monday morning 09:00 ET -> previous Friday (startup catch-up)
-        mon_am = dt.datetime(2026, 12, 28, 9, 0, tzinfo=NY_TZ)
-        self.assertEqual(daily_review.last_review_session(mon_am), dt.date(2026, 12, 25))
+        mon_am = dt.datetime(2026, 12, 21, 9, 0, tzinfo=NY_TZ)
+        self.assertEqual(daily_review.last_review_session(mon_am), dt.date(2026, 12, 18))
+
+    def test_last_review_session_skips_exchange_holidays(self):
+        thursday = dt.date(2026, 12, 24)
+        # Christmas Day after the usual review time, the Saturday after it, and Monday before the close.
+        for when in ((2026, 12, 25, 17, 0), (2026, 12, 26, 18, 0), (2026, 12, 28, 9, 0)):
+            with self.subTest(when=when):
+                self.assertEqual(daily_review.last_review_session(dt.datetime(*when, tzinfo=NY_TZ)), thursday)
+        self.assertEqual(
+            daily_review.last_review_session(dt.datetime(2027, 1, 1, 17, 0, tzinfo=NY_TZ)), dt.date(2026, 12, 31)
+        )
+
+    def test_holiday_dated_review_is_not_repeated_but_the_next_session_is_reviewed(self):
+        with tempfile.TemporaryDirectory() as td:
+            paths = {"latest_path": os.path.join(td, "latest.json"), "archive_dir": os.path.join(td, "archive")}
+            review = MagicMock(return_value={"status": "success", "response": "Digest"})
+
+            def run(reviewed, *when):
+                review.reset_mock()
+                with open(paths["latest_path"], "w", encoding="utf-8") as fh:
+                    json.dump({"status": "ready", "last_review_ny_date": reviewed}, fh)
+                daily_review.run_daily_review(review, now=dt.datetime(*when, tzinfo=NY_TZ), **paths)
+                return review.call_count
+
+            self.assertEqual(run("2026-12-31", 2027, 1, 1, 17, 0), 0, "holiday: nothing new to review")
+            self.assertEqual(run("2027-01-01", 2027, 1, 2, 12, 0), 0, "a review saved on the holiday is kept")
+            self.assertEqual(run("2027-01-01", 2027, 1, 4, 16, 30), 1, "the next real session is reviewed")
+            self.assertEqual(run("2026-12-31junk", 2027, 1, 1, 17, 0), 1, "an unreadable date is not a finished review")
+            self.assertEqual(run("2099-01-01", 2027, 1, 4, 16, 30), 1, "a future date never blocks reviews")
 
     def test_run_daily_review_persists_atomically_is_idempotent_and_dismissible(self):
         with tempfile.TemporaryDirectory() as td:
@@ -121,9 +150,14 @@ class TestDailyReviewScheduler(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             latest_path = os.path.join(td, "daily_review_latest.json")
             archive_dir = os.path.join(td, "daily_reviews")
+            # The paths are default arguments, so patching the module constants would leave the real cache in use.
+            run = functools.partial(daily_review.run_daily_review, latest_path=latest_path, archive_dir=archive_dir)
+            status = functools.partial(daily_review.get_daily_review_status, latest_path=latest_path)
+            dismiss = functools.partial(daily_review.dismiss_daily_review, latest_path=latest_path)
             with (
-                patch.object(daily_review, "LATEST_PATH", latest_path),
-                patch.object(daily_review, "ARCHIVE_DIR", archive_dir),
+                patch.object(daily_review, "run_daily_review", run),
+                patch.object(daily_review, "get_daily_review_status", status),
+                patch.object(daily_review, "dismiss_daily_review", dismiss),
                 patch.object(
                     web_server,
                     "_execute_review_turn",
@@ -148,6 +182,7 @@ class TestDailyReviewScheduler(unittest.TestCase):
                 web_server.dismiss_daily_review_endpoint()
                 get_after = web_server.get_daily_review_endpoint()
                 self.assertFalse(get_after["banner_visible"])
+            self.assertTrue(os.path.exists(latest_path), "the endpoints must use the temporary files")
 
 
 class TestExtractedModuleParity(unittest.TestCase):
