@@ -8,6 +8,9 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: 10-year Treasury yield missing at the start of a new year (`python/bond_stress.py`)
+- Treasury has no file for a new year until its first trading day is published, and that 404 left the rates and credit state `UNAVAILABLE`, so rule A-3 could not apply. In the first 6 days of January a 404 for the new year now falls back to the previous year's file, unless this year's data has already loaded. The 6-day age limit, other errors, and the A-3 thresholds and caps are unchanged.
+
 ### Fix: Entry Opportunity Planner also shows unchecked SPY gamma and rates/credit rules (`python/entry_planner.py`, `static/entry_planner.js`, `static/index.html`)
 - The planner now names which of these three buy rules it could not evaluate: the volatility veto, the SPY gamma veto (no SPY options data, for example just after a restart) and the rates and credit cap. "✓ No global buy veto" and "✓ Rules clear" appear only when all three were checked.
 - `context.unchecked_gates` (`rule_id` plus `missing_inputs`) replaces `context.volatility_check`. Display only: veto rules, thresholds, caps, gate statuses and planner states are unchanged (`entry_planner.js?v=1.03`).

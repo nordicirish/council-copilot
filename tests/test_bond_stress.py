@@ -277,6 +277,48 @@ class TestRefresh(BondStateMixin, unittest.TestCase):
         self.assertEqual(snap.observations[-1].date, datetime.date(2027, 1, 5))
         self.assertGreaterEqual(len(snap.observations), bond_stress.LOOKBACK_OBS + 1)
 
+    def _fetch_on(self, day, statuses):
+        """Fetches on `day`; `statuses` maps year -> HTTP status. The 2026 file ends on 2026-12-31."""
+        def fake_get(url, timeout, params=None):
+            status = statuses[url.split("daily-treasury-rates.csv/")[1].split("/")[0]]
+            return SimpleNamespace(status_code=status, text=_treasury_csv(_ramp("4.00", "4.30"), datetime.date(2026, 12, 31)))
+
+        now = datetime.datetime(day.year, day.month, day.day, 0, 30, tzinfo=UTC)
+        with patch("bond_stress._utc_now", return_value=now), patch("bond_stress._http_get", side_effect=fake_get):
+            return bond_stress._fetch_treasury_10y()
+
+    def test_missing_new_year_file_uses_the_previous_year(self):
+        for day in (1, 6):
+            with self.subTest(day=day):
+                snap = self._fetch_on(datetime.date(2027, 1, day), {"2027": 404, "2026": 200})
+                self.assertEqual(snap.observations[-1].date, datetime.date(2026, 12, 31))
+                info, problem = bond_stress._series_change(snap, datetime.date(2027, 1, day))
+                self.assertIsNone(problem)
+                self.assertEqual(info["latest_date"], "2026-12-31")
+
+    def test_missing_file_never_replaces_loaded_new_year_data(self):
+        def held(last_date):
+            return bond_stress.SeriesSnapshot(
+                bond_stress.YIELD_SERIES, (bond_stress.Observation(last_date, Decimal("4.40")),), "2027-01-05T00:00:00Z", "test")
+
+        day, statuses = datetime.date(2027, 1, 6), {"2027": 404, "2026": 200}
+        with patch.dict(bond_stress._latest, {bond_stress.YIELD_SERIES: held(datetime.date(2027, 1, 5))}):
+            with self.assertRaisesRegex(BondStressError, "HTTP 404 for 2027"):
+                self._fetch_on(day, statuses)
+        with patch.dict(bond_stress._latest, {bond_stress.YIELD_SERIES: held(datetime.date(2026, 12, 30))}):
+            self.assertEqual(self._fetch_on(day, statuses).observations[-1].date, datetime.date(2026, 12, 31))
+
+    def test_other_treasury_failures_still_raise(self):
+        for day, statuses, message in (
+            (datetime.date(2027, 1, 7), {"2027": 404, "2026": 200}, "HTTP 404 for 2027"),
+            (datetime.date(2027, 6, 1), {"2027": 404, "2026": 200}, "HTTP 404 for 2027"),
+            (datetime.date(2027, 1, 1), {"2027": 503, "2026": 200}, "HTTP 503 for 2027"),
+            (datetime.date(2027, 1, 1), {"2027": 404, "2026": 404}, "HTTP 404 for 2026"),
+        ):
+            with self.subTest(day=day, statuses=statuses):
+                with self.assertRaisesRegex(BondStressError, message):
+                    self._fetch_on(day, statuses)
+
     def test_fred_api_errors_never_carry_the_key(self):
         def boom(url, timeout, params=None):
             raise OSError(f"connection failed for {url}?api_key={params['api_key']}")

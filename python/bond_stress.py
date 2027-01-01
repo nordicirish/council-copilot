@@ -223,10 +223,21 @@ def _http_get(url: str, timeout: float, params: Optional[Dict[str, str]] = None)
 def _fetch_treasury_10y(timeout: float = 15.0) -> SeriesSnapshot:
     """10Y yield from the Treasury's per-year CSV; adds the previous year while the current one is too short."""
     today = _utc_now().date()
+    with _lock:
+        held = _latest.get(YIELD_SERIES)
+    # The new year's file does not exist until its first trading day is published. Later than
+    # MAX_OBS_AGE_DAYS into January the old file would be stale anyway, and once this year's data
+    # has loaded it must not be replaced by older data, so a 404 is then a real error.
+    new_year_file_may_be_missing = (
+        today.month == 1 and today.day <= MAX_OBS_AGE_DAYS
+        and not (held and held.observations[-1].date.year == today.year)
+    )
     merged: Dict[datetime.date, Decimal] = {}
     for year in (today.year, today.year - 1):
         resp = _http_get(TREASURY_CSV_URL.format(year=year), timeout)
         status = getattr(resp, "status_code", None)
+        if status == 404 and year == today.year and new_year_file_may_be_missing:
+            continue
         if status != 200:
             raise BondStressError(f"Treasury HTTP {status if status is not None else '?'} for {year}")
         for obs in parse_treasury_csv(resp.text):
