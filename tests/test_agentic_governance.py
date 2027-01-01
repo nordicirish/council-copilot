@@ -193,6 +193,32 @@ class TestStageGateAndStopHook(unittest.TestCase):
         mods_claude, _ = stage_gate.select_test_targets(["CLAUDE.md"], mode="scoped")
         self.assertIn("tests.test_agentic_governance", mods_claude)
 
+    def test_each_js_suite_runs_once_and_must_report_success(self):
+        def job(name, code):
+            return (name, [sys.executable, "-c", code], None, 30, 500)
+
+        show_env = "import os; print(os.environ.get('GEM_GATE_DIRECT_JS'))"
+        results = stage_gate.run_test_jobs(
+            [
+                job("unittest", show_env),
+                job("good.test.js", "print('ALL PASSED')"),
+                job("silent.test.js", "print('PASS one')"),
+                job("bad.test.js", "print('ALL PASSED'); raise SystemExit(3)"),
+            ],
+            ROOT,
+        )
+        self.assertEqual(
+            [(r["name"], r["exit_code"]) for r in results],
+            [("unittest", 0), ("good.test.js", 0), ("silent.test.js", 1), ("bad.test.js", 3)],
+        )
+        self.assertEqual(results[0]["output_tail"], "good.test.js,silent.test.js,bad.test.js")
+        self.assertIn("stopped before reporting", results[2]["output_tail"])
+        # With no JS suite run directly, the unittest wrappers must still run theirs.
+        alone = stage_gate.run_test_jobs([job("unittest", show_env)], ROOT)
+        self.assertEqual(alone[0]["output_tail"], "")
+        for wrapper, suite in (("test_dashboard_scripts", "dashboard_load.test.js"), ("test_chat_sanitizer", "sanitize_chat_html.test.js")):
+            self.assertIn(f'"{suite}" in os.environ.get("{stage_gate.DIRECT_JS_ENV}"', (ROOT / "tests" / f"{wrapper}.py").read_text(encoding="utf-8"))
+
     def test_quant_terminal_checks_and_saved_data_guard(self):
         changed = ["quant-terminal/server.js"]
         commands = stage_gate.terminal_check_commands(ROOT, changed, "scoped", "node")

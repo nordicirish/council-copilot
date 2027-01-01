@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -34,6 +35,8 @@ from sync_agent_manifests import find_repo_root, sync_agent_manifests  # noqa: E
 
 DIRECTIVE_MAX_BYTES = 23_500
 PROJECT_STATE_MAX_LINES = 150
+DIRECT_JS_ENV = "GEM_GATE_DIRECT_JS"  # names the JS suites the gate runs itself; read by their unittest wrappers
+JS_SUCCESS_MARKER = "ALL PASSED"
 
 REQUIRED_USER_DOCS = (
     "README.md",
@@ -422,6 +425,33 @@ def terminal_check_commands(root: Path, changed_files: Sequence[str], mode: str,
     }
 
 
+def run_test_jobs(
+    jobs: Sequence[Tuple[str, List[str], Optional[Dict[str, str]], int, int]], root: Path
+) -> List[Dict[str, Any]]:
+    """Run the Python suite beside the JS suites (one after another); results keep the given order.
+
+    The unittest wrappers around the JS suites are told which suites run here, so each suite runs exactly once.
+    """
+    direct = [name for name, *_ in jobs if name != "unittest"]
+
+    def run_one(job: Tuple[str, List[str], Optional[Dict[str, str]], int, int]) -> Dict[str, Any]:
+        name, cmd, env, timeout, tail = job
+        if name == "unittest":
+            env = {**os.environ, DIRECT_JS_ENV: ",".join(direct)}
+        proc = _run(cmd, root, env=env, timeout=timeout)
+        exit_code, output = proc.returncode, (proc.stdout + "\n" + proc.stderr).strip()
+        if name != "unittest" and exit_code == 0 and JS_SUCCESS_MARKER not in proc.stdout:
+            exit_code = 1  # Node exits 0 when a suite stops early on a promise that never settles
+            output += f"\n{name} stopped before reporting {JS_SUCCESS_MARKER}"
+        return {"name": name, "command": " ".join(cmd), "exit_code": exit_code, "output_tail": output[-tail:]}
+
+    python_jobs = [job for job in jobs if job[0] == "unittest"]
+    js_jobs = [job for job in jobs if job[0] != "unittest"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        groups = [pool.submit(lambda group=group: [run_one(job) for job in group]) for group in (python_jobs, js_jobs)]
+        return [result for group in groups for result in group.result()]
+
+
 def run_stage_gate(
     repo_root: Optional[Path] = None,
     mode: str = "scoped",
@@ -443,6 +473,7 @@ def run_stage_gate(
     modules, js_scripts = select_test_targets(changed_files, mode=mode)
     command_results: List[Dict[str, Any]] = []
     tests_ok = True
+    test_jobs: List[Tuple[str, List[str], Optional[Dict[str, str]], int, int]] = []  # name, command, env, timeout, tail
 
     if modules:
         cmd = (
@@ -450,17 +481,7 @@ def run_stage_gate(
             if modules == ["discover"]
             else [sys.executable, "-m", "unittest", *modules, "-v"]
         )
-        proc = _run(cmd, root, timeout=600)
-        command_results.append(
-            {
-                "name": "unittest",
-                "command": " ".join(cmd),
-                "exit_code": proc.returncode,
-                "output_tail": (proc.stdout + "\n" + proc.stderr).strip()[-1500:],
-            }
-        )
-        if proc.returncode != 0:
-            tests_ok = False
+        test_jobs.append(("unittest", cmd, None, 600, 1500))
 
     node_bin = shutil.which("node")
     node_modules_dir = root / "node_modules"
@@ -483,17 +504,12 @@ def run_stage_gate(
             cmd = [node_bin, str(script_path)]
             if script_rel.endswith("sanitize_chat_html.test.js"):
                 cmd.append(str(root / "static" / "modern_ui.js"))
-            proc = _run(cmd, root, env=js_env, timeout=120)
-            command_results.append(
-                {
-                    "name": Path(script_rel).name,
-                    "command": " ".join(cmd),
-                    "exit_code": proc.returncode,
-                    "output_tail": (proc.stdout + "\n" + proc.stderr).strip()[-1000:],
-                }
-            )
-            if proc.returncode != 0:
-                tests_ok = False
+            test_jobs.append((Path(script_rel).name, cmd, js_env, 120, 1000))
+
+    for result in run_test_jobs(test_jobs, root):
+        command_results.append(result)
+        if result["exit_code"] != 0:
+            tests_ok = False
 
     for name, cmd in (terminal_check_commands(root, changed_files, mode, node_bin) if node_bin else {}).items():
         proc = _run(cmd, root, timeout=300)

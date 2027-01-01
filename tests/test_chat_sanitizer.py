@@ -41,6 +41,8 @@ class TestChatSanitizer(unittest.TestCase):
         self.assertLess(html.index("purify.min.js"), html.index("modern_ui.js"))
 
     def test_sanitizer_blocks_xss_in_jsdom(self):
+        if "sanitize_chat_html.test.js" in os.environ.get("GEM_GATE_DIRECT_JS", "").split(","):
+            self.skipTest("stage_gate.py runs this suite directly in the same gate")
         node_bin = shutil.which("node")
         if node_bin is None:
             self.skipTest("node not found on PATH")

@@ -272,6 +272,8 @@ class TestDashboardScripts(unittest.TestCase):
         self.assertIn("window.SectorRotation = Object.freeze(", rot_src)
 
     def test_dashboard_loads_in_jsdom(self):
+        if "dashboard_load.test.js" in os.environ.get("GEM_GATE_DIRECT_JS", "").split(","):
+            self.skipTest("stage_gate.py runs this suite directly in the same gate")
         node_bin = shutil.which("node")
         if node_bin is None:
             self.skipTest("node not found on PATH")

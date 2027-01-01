@@ -8,6 +8,10 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: stop hook timing out on dashboard changes (`scripts/stage_gate.py`)
+- The stage gate ran both dashboard JavaScript suites twice, which took the fast gate to the stop hook's 60-second limit. Each suite now runs once, side by side with the Python tests. The limit is unchanged.
+- The gate's own JavaScript runs now require `ALL PASSED`, as the Python wrappers already did, so a suite that stops early without an error still fails.
+
 ### Feature: Human Opportunity Assessment in the Entry Opportunity Planner (Phase 4.4) (`static/entry_planner.js`, `static/styles.css`, `static/index.html`, `python/entry_planner.py`)
 - Each candidate has an **Assess this opportunity** panel: the Council's original wording, an "At call" vs "Now" table, and six review questions with the facts behind each. Gaps say why a value is missing. No score, verdict, order or alert is produced.
 - Your own view (Attractive / Monitor / Unattractive / Insufficient information) and a 280-character note are **temporary**: kept in page memory only, never sent, stored or logged, and cleared when the browser page is reloaded or left. They never change planner states or gates, and are offered only on calls recorded from a genuine Council reply.
