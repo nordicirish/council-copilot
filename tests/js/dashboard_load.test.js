@@ -80,7 +80,7 @@ const API = {
         context: {
             regime: 'BULL_QUIET',
             vix: 15.2,
-            volatility_check: { status: 'CHECKED', missing_inputs: [] },
+            unchecked_gates: [],
             global_vetoes: [],
             blocking_veto_count: 0,
             new_buy_limits: { size_cap: 1.0, binding_rule: null, blocked_setups: [] },
@@ -5507,37 +5507,44 @@ async function main() {
         window.document.querySelector('[data-eop-clear]').click();
         assert.strictEqual(card.querySelectorAll('article.eop-candidate').length, 6, 'Clear filters should restore all 6 candidates');
 
-        // A volatility veto that could not run must never read as clear
+        // A buy rule that could not run must never read as clear
         const barText = () => card.querySelector('.eop-context-bar').textContent;
         const badgeText = () => cardOf('ACME').querySelector('.eop-gate-badge').textContent;
-        assert(barText().includes('No global buy veto') && !barText().includes('not checked') && badgeText().includes('Rules clear'), 'a completed check must still read as clear');
-        const volPayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));
-        volPayload.context.vix = null;
-        const acme = volPayload.candidates.find((c) => c.ticker === 'ACME');
-        for (const known of [true, false]) {
-            if (known) {
-                volPayload.context.volatility_check = { status: 'NOT_CHECKED', missing_inputs: ['VIX'] };
-                acme.gate_overlay.unchecked_gates = ['ENH_72'];
+        assert(barText().includes('No global buy veto') && !barText().includes('not checked') && badgeText().includes('Rules clear'), 'completed checks must still read as clear');
+        const gapPayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));
+        const acme = gapPayload.candidates.find((c) => c.ticker === 'ACME');
+        const GAPS = [
+            ['ENH_72', ['VIX', 'VVIX'], 'Volatility veto not checked (VIX and VVIX unavailable)', 'Volatility veto'],
+            ['MANDATE_48', ['SPY options data'], 'SPY gamma veto not checked (SPY options data unavailable)', 'SPY gamma veto'],
+            ['A-3', ['rates and credit data'], 'Rates & credit cap not checked (rates and credit data unavailable)', 'Rates & credit cap'],
+            ['FUTURE_1', ['<img src=x>'], 'Another entry rule not checked (<img src=x> unavailable)', 'Another entry rule'],
+            [null, null, 'Entry rules not checked (data unavailable)', 'Entry rules'],
+        ];
+        for (const [ruleId, missing, chip, name] of GAPS) {
+            if (ruleId) {
+                gapPayload.context.unchecked_gates = [{ rule_id: ruleId, missing_inputs: missing }];
+                acme.gate_overlay.unchecked_gates = [ruleId];
             } else {
-                delete volPayload.context.volatility_check;
+                delete gapPayload.context.unchecked_gates;
                 delete acme.gate_overlay.unchecked_gates;
             }
-            window.EntryPlanner.renderEntryPlanner(volPayload);
-            assert(!barText().includes('No global buy veto') && barText().includes('Volatility veto not checked') && barText().includes('(VIX unavailable)'), 'missing VIX must not show an all-clear');
-            assert(badgeText().includes('Volatility not checked') && cardOf('ACME').textContent.includes('Volatility / VIX gate: not checked'), 'card must say the volatility gate was not checked');
+            window.EntryPlanner.renderEntryPlanner(gapPayload);
+            assert(!barText().includes('No global buy veto') && barText().includes(chip), `bar must name the unchecked rule: ${chip}`);
+            assert(badgeText().includes('Rules not fully checked') && cardOf('ACME').textContent.includes(`Not checked, because data is unavailable: ${name}.`), `card must name the unchecked rule: ${name}`);
+            assert(!card.querySelector('img'), 'missing input names must be escaped');
         }
-        volPayload.context.vix = 15.2;
-        volPayload.context.volatility_check = { status: 'NOT_CHECKED', missing_inputs: ['VVIX'] };
-        volPayload.context.new_buy_limits.size_cap = 0.5;
-        window.EntryPlanner.renderEntryPlanner(volPayload);
-        assert(barText().includes('(VIX 15.2)') && barText().includes('not checked (VVIX unavailable)') && barText().includes('New buys capped at 50%'), 'a missing VVIX must be named, beside an active cap');
-        volPayload.context.blocking_veto_count = 1;
-        window.EntryPlanner.renderEntryPlanner(volPayload);
-        assert(barText().includes('1 hard buy veto active') && barText().includes('Volatility veto not checked'), 'another veto must not hide the unchecked one');
-        volPayload.summary.total_candidates = 0;
-        volPayload.candidates = [];
-        window.EntryPlanner.renderEntryPlanner(volPayload);
-        assert(card.textContent.includes('Volatility veto not checked'), 'the empty line must mention the unchecked veto');
+        gapPayload.context.unchecked_gates = GAPS.slice(0, 3).map(([rule_id, missing_inputs]) => ({ rule_id, missing_inputs }));
+        gapPayload.context.vix = null;
+        gapPayload.context.new_buy_limits.size_cap = 0.5;
+        window.EntryPlanner.renderEntryPlanner(gapPayload);
+        assert(barText().includes('(VIX unavailable)') && barText().includes('New buys capped at 50%') && GAPS.slice(0, 3).every((g) => barText().includes(g[2])), 'every unchecked rule must show beside an active cap');
+        gapPayload.context.blocking_veto_count = 1;
+        window.EntryPlanner.renderEntryPlanner(gapPayload);
+        assert(barText().includes('1 hard buy veto active') && GAPS.slice(0, 3).every((g) => barText().includes(g[2])), 'an active veto must not hide the unchecked rules');
+        gapPayload.summary.total_candidates = 0;
+        gapPayload.candidates = [];
+        window.EntryPlanner.renderEntryPlanner(gapPayload);
+        assert(card.textContent.includes('Not checked (data unavailable): Volatility veto, SPY gamma veto, Rates & credit cap'), 'the empty line must name the unchecked rules');
 
         // Market-closed reference banner
         const closedPayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));

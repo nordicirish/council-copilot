@@ -176,16 +176,24 @@
         return map[r] || (raw ? String(raw) : 'Unavailable');
     }
 
-    // Anything other than an explicit backend "checked" answer is shown as not checked, never as clear.
-    function _eopVolatilityGap(ctx) {
-        const vc = ctx && ctx.volatility_check;
-        if (vc && vc.status === 'CHECKED') return '';
-        const missing = vc && Array.isArray(vc.missing_inputs) ? vc.missing_inputs.join(' and ') : '';
-        return `Volatility veto not checked (${missing || 'VIX data'} unavailable)`;
+    const UNCHECKED_RULE = Object.freeze({
+        ENH_72: 'Volatility veto',
+        MANDATE_48: 'SPY gamma veto',
+        'A-3': 'Rates & credit cap',
+    });
+
+    // Plain names of the buy rules the backend could not evaluate. No list means nothing was confirmed as checked.
+    function _eopUncheckedNames(list) {
+        if (!Array.isArray(list)) return ['Entry rules'];
+        return list.map((g) => UNCHECKED_RULE[g && typeof g === 'object' ? g.rule_id : g] || 'Another entry rule');
     }
 
-    function _eopVolatilityUnchecked(gate) {
-        return !Array.isArray(gate.unchecked_gates) || gate.unchecked_gates.length > 0;
+    function _eopUncheckedChips(list) {
+        return _eopUncheckedNames(list).map((name, i) => {
+            const g = Array.isArray(list) ? list[i] : null;
+            const missing = g && Array.isArray(g.missing_inputs) ? g.missing_inputs.join(' and ') : '';
+            return `<span class="eop-ctx-chip is-capped">? ${_eopEsc(name)} not checked (${_eopEsc(missing || 'data')} unavailable)</span>`;
+        }).join('');
     }
 
     function _eopGateBadge(overlay) {
@@ -199,8 +207,9 @@
             const pctTxt = cap !== null ? `${Math.round(cap * 100)}% cap` : 'Size cap';
             return `<span class="eop-gate-badge eop-gate-capped" title="Size cap active under current market/macro rules">⚠ ${_eopEsc(pctTxt)}</span>`;
         }
-        if (_eopVolatilityUnchecked(g)) {
-            return '<span class="eop-gate-badge eop-gate-capped" title="No active gate found, but the volatility veto could not be checked because VIX or VVIX data is unavailable">? Volatility not checked</span>';
+        const unchecked = _eopUncheckedNames(g.unchecked_gates);
+        if (unchecked.length) {
+            return `<span class="eop-gate-badge eop-gate-capped" title="No active gate found, but not checked because data is unavailable: ${_eopEsc(unchecked.join(', '))}">? Rules not fully checked</span>`;
         }
         return '<span class="eop-gate-badge eop-gate-clear" title="No active global or cached ticker entry gate">✓ Rules clear</span>';
     }
@@ -309,8 +318,9 @@
         const activeGatesHtml = Array.isArray(gate.active_gates) && gate.active_gates.length
             ? `<ul class="eop-audit-list">${gate.active_gates.map((g) => `<li><strong>${_eopEsc(_eopFriendlyRule(g.rule_id))} (${_eopEsc(g.severity)}):</strong> ${_eopEsc(_stripRuleIds(g.reason))}</li>`).join('')}</ul>`
             : '<p class="eop-audit-copy text-muted">No active blocking or capping gates reported.</p>';
-        const uncheckedHtml = _eopVolatilityUnchecked(gate)
-            ? '<p class="wb-detail-warn">Volatility / VIX gate: not checked, because VIX or VVIX data is unavailable.</p>'
+        const unchecked = _eopUncheckedNames(gate.unchecked_gates);
+        const uncheckedHtml = unchecked.length
+            ? `<p class="wb-detail-warn">Not checked, because data is unavailable: ${_eopEsc(unchecked.join(', '))}.</p>`
             : '';
 
         const splitTxt = c.split_factor == null
@@ -489,8 +499,8 @@
             _eopSetClass(card, 'is-empty', true);
             const ctx = data.context || {};
             const regTxt = _eopFriendlyRegime(ctx.regime);
-            const volGap = _eopVolatilityGap(ctx);
-            body.innerHTML = `<div class="eop-empty-line">No conditional buy setups awaiting entry review yet · Live regime: <strong>${_eopEsc(regTxt)}</strong> · ${volGap ? `${_eopEsc(volGap)} · ` : ''}New waiting buys appear here once logged by the Council.</div>`;
+            const unchecked = _eopUncheckedNames(ctx.unchecked_gates);
+            body.innerHTML = `<div class="eop-empty-line">No conditional buy setups awaiting entry review yet · Live regime: <strong>${_eopEsc(regTxt)}</strong> · ${unchecked.length ? `Not checked (data unavailable): ${_eopEsc(unchecked.join(', '))} · ` : ''}New waiting buys appear here once logged by the Council.</div>`;
             return;
         }
 
@@ -515,13 +525,12 @@
         const nbl = ctx.new_buy_limits || {};
         const blkCnt = Number(ctx.blocking_veto_count) || 0;
         const capNum = _eopNum(nbl.size_cap);
-        const volGap = _eopVolatilityGap(ctx);
+        const uncheckedChips = _eopUncheckedChips(ctx.unchecked_gates);
         const ruleChip = blkCnt > 0
             ? `<span class="eop-ctx-chip is-blocked">⊘ ${blkCnt} hard buy veto${blkCnt === 1 ? '' : 'es'} active</span>`
             : (capNum !== null && capNum < 1
                 ? `<span class="eop-ctx-chip is-capped">⚠ New buys capped at ${Math.round(capNum * 100)}% (${_eopEsc(_eopFriendlyRule(nbl.binding_rule || 'cap'))})</span>`
-                : (volGap ? '' : '<span class="eop-ctx-chip is-clear">✓ No global buy veto</span>'));
-        const volChip = volGap ? `<span class="eop-ctx-chip is-capped">? ${_eopEsc(volGap)}</span>` : '';
+                : (uncheckedChips ? '' : '<span class="eop-ctx-chip is-clear">✓ No global buy veto</span>'));
 
         const closedNote = data.quote_mode === 'MARKET_CLOSED_REFERENCE'
             ? '<div class="quant-bt-caution eop-closed-banner" role="note">Market closed — drift and R:R use last close reference prices and never confirm a live intraday trigger.</div>'
@@ -554,7 +563,7 @@
             <div class="eop-context-bar">
                 <span class="eop-ctx-chip">Regime: <strong>${_eopEsc(_eopFriendlyRegime(ctx.regime))}</strong>${ctx.vix != null ? ` (VIX ${_eopEsc(String(ctx.vix))})` : ' (VIX unavailable)'}</span>
                 ${ruleChip}
-                ${volChip}
+                ${uncheckedChips}
                 <span class="eop-ctx-chip">Unallocated cash: <strong>${_eopEsc(cashTxt)}</strong></span>
                 <span class="eop-ctx-chip">Nordea L${_eopEsc(String(ctx.nordea_level || 1))} · ${_eopEsc(String(ctx.nordea_round_trip_pct ?? '—'))}% RT floor</span>
             </div>

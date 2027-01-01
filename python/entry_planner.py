@@ -594,8 +594,9 @@ def _build_plain_summary(
     elif g_status == "CAPPED" and gate_overlay.get("size_cap") is not None:
         cap_pct = int(round(float(gate_overlay["size_cap"]) * 100))
         parts.append(f"New buys capped at {cap_pct}%.")
-    if "ENH_72" in (gate_overlay.get("unchecked_gates") or ()):
-        parts.append("Volatility veto not checked: VIX or VVIX data unavailable.")
+    unchecked = [_UNCHECKED_GATE_NAMES.get(rid, "another entry rule") for rid in gate_overlay.get("unchecked_gates") or ()]
+    if unchecked:
+        parts.append(f"Not checked (data unavailable): {', '.join(unchecked)}.")
 
     if portfolio_ctx.get("weight_pct") is not None:
         parts.append(f"Held {portfolio_ctx['weight_pct']}% weight.")
@@ -692,12 +693,36 @@ def _build_regime_diff(
     }
 
 
-def _volatility_check(regime_obj: Mapping[str, Any], active_veto_ids: Set[str]) -> Dict[str, Any]:
-    """Whether the VIX/VVIX buy veto (ENH_72) could be evaluated. Reports only; never changes a gate."""
-    missing = [name for name in ("VIX", "VVIX") if _pos_dec(regime_obj.get(name.lower())) is None]
-    # One reading above its threshold is enough to fire the veto, so a fired veto is a complete answer.
-    incomplete = bool(missing) and "ENH_72" not in active_veto_ids
-    return {"status": "NOT_CHECKED" if incomplete else "CHECKED", "missing_inputs": missing}
+_UNCHECKED_GATE_NAMES = {
+    "ENH_72": "volatility veto",
+    "MANDATE_48": "SPY gamma veto",
+    "A-3": "rates and credit cap",
+}
+
+
+def _unchecked_gates(
+    regime_obj: Mapping[str, Any], new_buy_limits: Mapping[str, Any], active_veto_ids: Set[str]
+) -> List[Dict[str, Any]]:
+    """Global buy rules that could not be evaluated for lack of data. Reports only; never changes a gate.
+
+    A veto that fired is a complete answer, even if another of its inputs is missing.
+    """
+    out: List[Dict[str, Any]] = []
+    vol_missing = [name for name in ("VIX", "VVIX") if _pos_dec(regime_obj.get(name.lower())) is None]
+    if vol_missing and "ENH_72" not in active_veto_ids:
+        out.append({"rule_id": "ENH_72", "missing_inputs": vol_missing})
+
+    # The feed fills in 0 / NEUTRAL when SPY has no options data, so that pair is not a reading.
+    posture = str(regime_obj.get("spy_dealer_posture") or "").strip().upper()
+    net_gex = _dec(regime_obj.get("spy_net_gex"))
+    spy_read = posture in ("LONG_GAMMA", "SHORT_GAMMA") or (net_gex is not None and net_gex != 0)
+    if not spy_read and "MANDATE_48" not in active_veto_ids:
+        out.append({"rule_id": "MANDATE_48", "missing_inputs": ["SPY options data"]})
+
+    unknown = new_buy_limits.get("unknown_inputs")
+    if not isinstance(unknown, (list, tuple)) or "rates_credit_stress" in unknown:
+        out.append({"rule_id": "A-3", "missing_inputs": ["rates and credit data"]})
+    return out
 
 
 def _find_raw_entry_for_wb_row(
@@ -753,10 +778,8 @@ def evaluate_entry_opportunities(
     blocking_global_vetoes = [v for v in global_vetoes if _is_blocking_veto(v)]
     blocking_global_ids = {str(v.get("rule_id") or "GLOBAL_VETO").strip().upper() for v in blocking_global_vetoes}
 
-    volatility_check = _volatility_check(regime_obj, blocking_global_ids)
-    unchecked_gates = ["ENH_72"] if volatility_check["status"] == "NOT_CHECKED" else []
-
     new_buy_limits = bundle.get("new_buy_limits") if isinstance(bundle.get("new_buy_limits"), Mapping) else {}
+    unchecked_gates = _unchecked_gates(regime_obj, new_buy_limits, blocking_global_ids)
     global_size_cap = _pos_dec(new_buy_limits.get("size_cap"))
     blocked_setups = {str(s).strip().upper() for s in (new_buy_limits.get("blocked_setups") or ()) if str(s).strip()}
     binding_rule = new_buy_limits.get("binding_rule")
@@ -1106,7 +1129,7 @@ def evaluate_entry_opportunities(
         gate_overlay = {
             "status": gate_status,
             "active_gates": active_gates,
-            "unchecked_gates": list(unchecked_gates),
+            "unchecked_gates": [g["rule_id"] for g in unchecked_gates],
             "size_cap": _q2(global_size_cap),
             "binding_rule": binding_rule,
             "setup_classification": setup_name,
@@ -1217,7 +1240,7 @@ def evaluate_entry_opportunities(
         "context": {
             "regime": live_regime,
             "vix": _q2(live_vix),
-            "volatility_check": volatility_check,
+            "unchecked_gates": unchecked_gates,
             "global_vetoes": [
                 {"rule_id": v.get("rule_id"), "action": v.get("action"), "reason": v.get("reason")}
                 for v in global_vetoes

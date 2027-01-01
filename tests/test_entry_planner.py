@@ -130,12 +130,15 @@ def _live_row(ticker="ACME", price=131.5, validity="VALID", freshness="CURRENT",
     return row
 
 
-def _analytics(regime="BULL_QUIET", vix=15.0, vvix=90.0, global_vetoes=None, size_cap=1.0, blocked_setups=None, hours_away=72.0):
+def _analytics(regime="BULL_QUIET", vix=15.0, vvix=90.0, global_vetoes=None, size_cap=1.0, blocked_setups=None, hours_away=72.0,
+               spy_posture="LONG_GAMMA", spy_gex=1.5, unknown_inputs=()):
     return {
         "regime": {
             "volatility_state": regime,
             "vix": vix,
             "vvix": vvix,
+            "spy_dealer_posture": spy_posture,
+            "spy_net_gex": spy_gex,
             "strategy_permissibility": {
                 "Momentum_Breakouts": True,
                 "Episodic_Pivots": True,
@@ -149,6 +152,7 @@ def _analytics(regime="BULL_QUIET", vix=15.0, vvix=90.0, global_vetoes=None, siz
             "size_cap": size_cap,
             "binding_rule": "A-3" if size_cap < 1.0 or blocked_setups else None,
             "blocked_setups": list(blocked_setups or []),
+            "unknown_inputs": list(unknown_inputs),
         },
         "macro_calendar": {
             "shield_active": hours_away <= 48.0,
@@ -425,48 +429,76 @@ class TestStateMachineAndGates(unittest.TestCase):
         self.assertNotIn("secret db detail", err.text)
 
 
-class TestVolatilityCheck(unittest.TestCase):
-    """A veto that could not be evaluated must be reported, never read as clear."""
+class TestUncheckedGates(unittest.TestCase):
+    """A buy rule that could not be evaluated must be reported, never read as clear."""
 
     ROW = {"trigger": "130", "stop": "118", "target": "154"}
-    SENTENCE = "Volatility veto not checked"
+    SENTENCE = "Not checked (data unavailable)"
+    NO_SPY = {"spy_posture": "NEUTRAL", "spy_gex": 0.0}
+    NO_RATES = {"unknown_inputs": ["rates_credit_stress"]}
 
     def _one(self, **kw):
         out = _run(_call_row(self.ROW), analytics=_analytics(**kw))
-        return out["context"]["volatility_check"], out["candidates"][0]
+        return {g["rule_id"]: g["missing_inputs"] for g in out["context"]["unchecked_gates"]}, out["candidates"][0]
 
     def test_complete_readings_are_checked(self):
-        check, cand = self._one()
-        self.assertEqual(check, {"status": "CHECKED", "missing_inputs": []})
-        self.assertEqual(cand["gate_overlay"]["unchecked_gates"], [])
-        self.assertNotIn(self.SENTENCE, cand["plain_summary"])
+        for kw in ({}, {"spy_posture": "NEUTRAL", "spy_gex": 0.2}, {"spy_gex": None}):
+            with self.subTest(kw=kw):
+                unchecked, cand = self._one(**kw)
+                self.assertEqual(unchecked, {})
+                self.assertEqual(cand["gate_overlay"]["unchecked_gates"], [])
+                self.assertNotIn(self.SENTENCE, cand["plain_summary"])
 
     def test_missing_readings_are_reported_without_changing_gate_or_state(self):
         _, base = self._one()
-        for kw, missing in (({"vix": None}, ["VIX"]), ({"vvix": None}, ["VVIX"]), ({"vix": None, "vvix": None}, ["VIX", "VVIX"])):
-            with self.subTest(missing=missing):
-                check, cand = self._one(**kw)
-                self.assertEqual(check, {"status": "NOT_CHECKED", "missing_inputs": missing})
-                self.assertEqual(cand["gate_overlay"]["unchecked_gates"], ["ENH_72"])
-                self.assertIn(self.SENTENCE, cand["plain_summary"])
+        spy, rates = ["SPY options data"], ["rates and credit data"]
+        for kw, expected, name in (
+            ({"vix": None}, {"ENH_72": ["VIX"]}, "volatility veto"),
+            ({"vvix": None}, {"ENH_72": ["VVIX"]}, "volatility veto"),
+            (self.NO_SPY, {"MANDATE_48": spy}, "SPY gamma veto"),
+            ({"spy_posture": "NEUTRAL", "spy_gex": None}, {"MANDATE_48": spy}, "SPY gamma veto"),
+            (self.NO_RATES, {"A-3": rates}, "rates and credit cap"),
+            ({"vix": None, "vvix": None, **self.NO_SPY, **self.NO_RATES},
+             {"ENH_72": ["VIX", "VVIX"], "MANDATE_48": spy, "A-3": rates},
+             "volatility veto, SPY gamma veto, rates and credit cap"),
+        ):
+            with self.subTest(kw=kw):
+                unchecked, cand = self._one(**kw)
+                self.assertEqual(unchecked, expected)
+                self.assertEqual(cand["gate_overlay"]["unchecked_gates"], list(expected))
+                self.assertIn(f"{self.SENTENCE}: {name}.", cand["plain_summary"])
                 self.assertEqual(cand["planner_state"], base["planner_state"])
                 self.assertEqual({k: v for k, v in cand["gate_overlay"].items() if k != "unchecked_gates"},
                                  {k: v for k, v in base["gate_overlay"].items() if k != "unchecked_gates"})
 
     def test_fired_veto_is_a_complete_answer_but_another_veto_is_not(self):
-        veto = {"rule_id": "ENH_72", "action": "VETO_NEW_RISK", "reason": "VVIX high"}
-        check, cand = self._one(vix=None, global_vetoes=[veto])
-        self.assertEqual(check, {"status": "CHECKED", "missing_inputs": ["VIX"]})
-        self.assertEqual(cand["gate_overlay"]["unchecked_gates"], [])
-        other = {"rule_id": "MANDATE_48", "action": "FREEZE_NEW_CAPITAL", "reason": "short gamma"}
-        check, cand = self._one(vix=None, global_vetoes=[other])
-        self.assertEqual(check["status"], "NOT_CHECKED")
+        vol = {"rule_id": "ENH_72", "action": "VETO_NEW_RISK", "reason": "VVIX high"}
+        spy = {"rule_id": "MANDATE_48", "action": "FREEZE_NEW_CAPITAL", "reason": "short gamma"}
+        self.assertEqual(self._one(vix=None, global_vetoes=[vol])[0], {})
+        self.assertEqual(self._one(spy_posture="SHORT_GAMMA", spy_gex=-0.5, global_vetoes=[spy])[0], {})
+        unchecked, cand = self._one(vix=None, global_vetoes=[spy])
+        self.assertEqual(list(unchecked), ["ENH_72"])
         self.assertEqual(cand["gate_overlay"]["status"], "BLOCKED_BY_GATE")
         self.assertIn(self.SENTENCE, cand["plain_summary"])
 
-    def test_missing_regime_data_is_not_checked(self):
+    def test_missing_analytics_leaves_every_rule_unchecked(self):
         out = _run([], analytics={})
-        self.assertEqual(out["context"]["volatility_check"], {"status": "NOT_CHECKED", "missing_inputs": ["VIX", "VVIX"]})
+        self.assertEqual([g["rule_id"] for g in out["context"]["unchecked_gates"]], ["ENH_72", "MANDATE_48", "A-3"])
+
+    def test_real_engine_output_for_a_feed_without_options_or_rates(self):
+        import analytics_engine as ae
+
+        def row(sym, **kw):
+            return {"ticker": sym, "price": 20.0, "price_validity": "VALID", "freshness": "CURRENT", **kw}
+
+        def unchecked(posture, gex, rates):
+            regime = ae.classify_regime([row("^VIX"), row("^VVIX"), row("SPY", dealer_posture=posture, net_gex_total=gex)], "OPEN")
+            vetoes = {v["rule_id"] for v in ae.AnalyticsEngine._evaluate_global_vetoes(regime)}
+            return [g["rule_id"] for g in ep._unchecked_gates(regime, ae.compute_new_buy_limits(rates, None), vetoes)]
+
+        self.assertEqual(unchecked("NEUTRAL", 0.0, None), ["MANDATE_48", "A-3"])
+        self.assertEqual(unchecked("LONG_GAMMA", 1.2, {"state": "CALM"}), [])
+        self.assertEqual(unchecked("SHORT_GAMMA", -1.2, {"state": "WARNING"}), [])
 
 
 class TestCapApplies(unittest.TestCase):

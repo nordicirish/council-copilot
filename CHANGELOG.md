@@ -8,6 +8,10 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: Entry Opportunity Planner also shows unchecked SPY gamma and rates/credit rules (`python/entry_planner.py`, `static/entry_planner.js`, `static/index.html`)
+- The planner now names which of these three buy rules it could not evaluate: the volatility veto, the SPY gamma veto (no SPY options data, for example just after a restart) and the rates and credit cap. "✓ No global buy veto" and "✓ Rules clear" appear only when all three were checked.
+- `context.unchecked_gates` (`rule_id` plus `missing_inputs`) replaces `context.volatility_check`. Display only: veto rules, thresholds, caps, gate statuses and planner states are unchanged (`entry_planner.js?v=1.03`).
+
 ### Fix: Entry Opportunity Planner shows when the volatility veto was not checked (`python/entry_planner.py`, `static/entry_planner.js`, `static/index.html`)
 - When VIX or VVIX is missing, the planner says "Volatility veto not checked" instead of "✓ No global buy veto" or "✓ Rules clear". The notice also appears beside other active vetoes and caps, and in the one-line empty state.
 - New `context.volatility_check` (`CHECKED` / `NOT_CHECKED` plus `missing_inputs`) and `gate_overlay.unchecked_gates`. Display only: veto rules, thresholds, gate statuses and planner states are unchanged (`entry_planner.js?v=1.02`).
