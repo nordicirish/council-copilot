@@ -514,6 +514,7 @@ class TestAnalyticsApiRoute(unittest.TestCase):
         }
         with (
             patch.object(web_server, "ANALYTICS_ENGINE", iso_engine),
+            patch.object(web_server, "_maybe_record_regime_hmm_alert"),  # would write to the real alerts file
             patch("fetch_stocks.get_global_state_snapshot", return_value=sample_state),
         ):
             res = client.get("/api/analytics")

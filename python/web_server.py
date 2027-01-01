@@ -4155,8 +4155,8 @@ def _maybe_record_regime_hmm_alert(analytics_bundle: Dict[str, Any]) -> None:
                 f"(20d sector corr z={corr_z}{corr_flag})."
             ),
         )
-    except Exception:
-        pass
+    except Exception as e:
+        framework.log(f"[System Warning] HMM regime alert failed: {redact_secrets(str(e))}")
 
 
 @app.get("/api/analytics")

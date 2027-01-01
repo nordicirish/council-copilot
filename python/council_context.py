@@ -13,6 +13,8 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from zoneinfo import ZoneInfo
 
 ALERT_OUTCOME = "ALERT_FIRED"
+# Alerts shown to the Owner on the dashboard only (Owner decision); the Council's alert list leaves them out.
+DASHBOARD_ONLY_SOURCES = frozenset({"daily_review", "regime_hmm"})
 UNRESOLVED_OUTCOME = "UNRESOLVED"
 MAX_DECISIONS = 10
 MAX_TRADES = 10
@@ -94,14 +96,14 @@ def recent_trades(trades: Any, limit: int = MAX_TRADES) -> List[Dict[str, Any]]:
 def alert_summary(payload: Any, now: Optional[datetime] = None) -> Dict[str, Any]:
     """Alerts still armed, and those that fired in the last 48 hours (newest first).
 
-    "Daily Review Ready" is a notice for the Owner, not a market alert, so it never takes a place in the list."""
+    Dashboard-only notices (DASHBOARD_ONLY_SOURCES) are for the Owner, so they never take a place in the list."""
     data = payload if isinstance(payload, collections.abc.Mapping) else {}
     cutoff = (now or datetime.now(timezone.utc)) - FIRED_ALERT_WINDOW
     armed = [_pick(r, _ARMED_FIELDS) for r in _rows(data.get("rules")) if r.get("enabled", True)]
     armed.sort(key=lambda r: r.get("source") == "sentinel")  # a long list loses automatic alerts first
     fired = []
     for event in _rows(data.get("events")):
-        if event.get("source") == "daily_review":
+        if event.get("source") in DASHBOARD_ONLY_SOURCES:
             continue
         try:
             when = datetime.fromisoformat(str(event.get("triggered_at_utc")).replace("Z", "+00:00"))

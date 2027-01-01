@@ -13,9 +13,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 import colab_calibration
 import colab_jobs
+import council_context
 import mcp_readonly_server
 import tools
 import web_server
+from alert_monitor import AlertMonitor
 from analytics_engine import ANALYTICS_ENGINE
 from unittest.mock import patch
 from colab_workers import regime_hmm_worker, tail_risk_worker, walk_forward_worker
@@ -473,6 +475,37 @@ class TestRegimeHmmWorkerAndIntegration(unittest.TestCase):
             web_server._maybe_record_regime_hmm_alert(ev)
         self.assertEqual(len(recorded), 1)
         self.assertEqual(recorded[0]["source"], "regime_hmm")
+
+    def test_hmm_warning_shows_once_on_the_dashboard_and_not_to_the_council(self):
+        hmm = {
+            "loaded": True, "fresh": True, "stress_early_warning": True, "correlation_spike_warning": True,
+            "generated_at_utc": "2027-01-01T20:19:47Z", "current_state": "HIGH_VOL_STRESS",
+            "p_stress_or_crisis_5d_pct": 60.5, "corr_zscore": 2.1,
+        }
+        with tempfile.TemporaryDirectory() as td:
+            monitor = AlertMonitor(state_path=os.path.join(td, "alerts.json"))
+            with patch.object(web_server, "ALERT_MONITOR", monitor), patch.object(web_server.framework, "log") as log:
+                for quiet in ({"stress_early_warning": False}, {"fresh": False}, {"loaded": False}):
+                    web_server._maybe_record_regime_hmm_alert({"colab_regime_hmm": {**hmm, **quiet}})
+                self.assertEqual(monitor.get_dashboard_payload()["events"], [])
+
+                web_server._maybe_record_regime_hmm_alert({"colab_regime_hmm": hmm})
+                payload = monitor.get_dashboard_payload()
+                self.assertEqual(payload["unacknowledged_count"], 1)
+                event = payload["events"][0]
+                self.assertEqual((event["source"], event["label"], event["ticker"]), ("regime_hmm", "HMM Regime Warning", ""))
+                self.assertIn("HIGH_VOL_STRESS", event["message"])
+                self.assertEqual(council_context.alert_summary(payload)["fired_last_48h"], [])
+                self.assertFalse(web_server._log_alert_event(event), "no decision-log row, which the Council could read")
+
+                self.assertTrue(monitor.acknowledge_event(event["event_id"]))
+                web_server._maybe_record_regime_hmm_alert({"colab_regime_hmm": hmm})
+                self.assertEqual(monitor.get_dashboard_payload()["unacknowledged_count"], 0, "a dismissed run stays dismissed")
+                log.assert_not_called()
+
+                with patch.object(monitor, "record_external_event", side_effect=ValueError("rejected")):
+                    web_server._maybe_record_regime_hmm_alert({"colab_regime_hmm": hmm})
+                self.assertIn("HMM regime alert failed", log.call_args[0][0])
 
 
 if __name__ == "__main__":

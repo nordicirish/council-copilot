@@ -11,6 +11,11 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 ### Test fix: the sector rotation route test no longer touches real data (`tests/test_sector_rotation.py`)
 - It ran the real threshold reset, which would have discarded any pending sector rotation suggestion, and used the real alert list. Both now use temporary files, and the test checks that a reset clears a pending suggestion.
 
+### Fix: the "HMM Regime Warning" alert now appears (`python/alert_monitor.py`, `python/web_server.py`)
+- The alert system rejected it as an unknown source and the error was hidden, so a fresh Regime HMM run that flagged market stress never raised its alert. Each such run now raises one information alert, and any failure is logged.
+- It is a dashboard notice only (Owner decision): the Council's alert list leaves it out (`python/council_context.py`).
+- The analytics route test no longer touches the real alerts file.
+
 ### Fix: the "Daily Review Ready" alert now appears (`python/alert_monitor.py`)
 - The alert system rejected the daily review as an unknown source, so its alert never showed. Each review day raises one information alert, which stays dismissed if that day is reviewed again.
 - It is a dashboard notice only: the Council's alert list leaves it out, so it cannot push out a market alert (`python/council_context.py`).
