@@ -8725,7 +8725,286 @@ textarea::placeholder {
     margin-top: 6px;
 }
 
+/* Human Opportunity Assessment: one neutral look for every personal view, so it never reads as a system verdict */
+.eop-assess-head {
+    margin: 12px 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--panel-border);
+}
+
+.eop-assess-title-row,
+.eop-assess-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.eop-assess-title-row h4 {
+    margin: 0;
+    font-size: var(--text-body);
+    color: var(--text-main);
+}
+
+.eop-temp-note {
+    margin: 0;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.eop-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}
+
+.eop-sort select,
+.eop-note-label textarea {
+    border: 1px solid var(--panel-border-hover);
+    border-radius: var(--radius-sm);
+    background: #0f172a;
+    color: var(--text-main);
+    font: inherit;
+}
+
+.eop-sort select {
+    min-height: 44px;
+    max-width: 100%;
+    padding: 4px 8px;
+}
+
+.eop-assess .glow-btn,
+.eop-assess-tools .glow-btn,
+.eop-details[data-eop-panel="compare"] > summary {
+    min-height: 44px;
+}
+
+.eop-your-view {
+    padding: 2px 8px;
+    border: 1px solid var(--text-muted);
+    border-radius: 4px;
+    font-size: var(--text-xs);
+    color: var(--text-main);
+}
+
+.eop-your-view[hidden] {
+    display: none;
+}
+
+.eop-assess > summary {
+    min-height: 44px;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.eop-assess-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 24px;
+    padding: 4px 0 8px;
+}
+
+.eop-call-text {
+    margin: 6px 0 10px;
+    padding: 2px 0 2px 10px;
+    border-left: 2px solid var(--text-muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    color: var(--text-secondary);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.eop-then-now,
+.eop-compare {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-xs);
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+}
+
+.eop-then-now caption {
+    text-align: left;
+    padding: 4px 0;
+    color: var(--text-muted);
+}
+
+.eop-then-now th,
+.eop-then-now td,
+.eop-compare th,
+.eop-compare td {
+    padding: 6px 10px 6px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    text-align: left;
+    vertical-align: top;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
+.eop-then-now thead th,
+.eop-compare thead th,
+.eop-compare tbody th {
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+/* Undo the main data table's global rules (sticky header, no wrapping, phone padding). */
+.eop-then-now thead,
+.eop-compare thead {
+    position: static;
+}
+
+.eop-then-now {
+    table-layout: fixed;
+}
+
+.eop-then-now th,
+.eop-then-now td {
+    white-space: normal;
+}
+
+.eop-then-now th:first-child {
+    width: 26%;
+}
+
+@media (max-width: 768px) {
+    .eop-then-now th,
+    .eop-then-now td,
+    .eop-then-now th:first-child {
+        padding: 6px 8px 6px 0 !important;
+    }
+
+    .eop-then-now th:first-child {
+        width: 33%;
+    }
+
+    .eop-compare th:first-child {
+        padding-left: 8px !important;
+        padding-right: 8px !important;
+    }
+}
+
+.eop-compare-wrap {
+    overflow-x: auto;
+}
+
+.eop-compare {
+    min-width: 720px;
+}
+
+.eop-compare th:first-child {
+    position: sticky;
+    left: 0;
+    background: #141d31;
+}
+
+.eop-guide {
+    margin: 4px 0 0;
+    padding-left: 18px;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.eop-guide > li {
+    margin-bottom: 10px;
+}
+
+.eop-guide strong {
+    color: var(--text-main);
+}
+
+.eop-guide ul {
+    margin: 2px 0 4px;
+    padding-left: 16px;
+}
+
+.eop-view-box {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: 0;
+    padding: 10px 14px 14px;
+    border: 1px solid var(--text-muted);
+    border-radius: 4px;
+}
+
+.eop-view-box legend {
+    padding: 0 6px;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.eop-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 6px 0;
+}
+
+.eop-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: var(--text-sm);
+    color: var(--text-main);
+    cursor: pointer;
+}
+
+.eop-choice input {
+    accent-color: var(--accent-bright);
+}
+
+.eop-choice:has(input:checked) {
+    background: var(--accent-dim);
+}
+
+.eop-choice small {
+    display: block;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}
+
+.eop-note-label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}
+
+.eop-note-label textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 4px;
+    padding: 8px 10px;
+    font-size: 16px;
+    resize: vertical;
+}
+
+.eop-choice input:focus-visible,
+.eop-assess > summary:focus-visible,
+.eop-compare-wrap:focus-visible,
+.eop-sort select:focus-visible,
+.eop-note-label textarea:focus-visible {
+    outline: 2px solid var(--accent-bright);
+    outline-offset: 2px;
+}
+
 @container (max-width: 900px) {
+    .eop-assess-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .eop-kpi-strip,
     .eop-metrics-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));

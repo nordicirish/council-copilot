@@ -429,6 +429,71 @@ class TestStateMachineAndGates(unittest.TestCase):
         self.assertNotIn("secret db detail", err.text)
 
 
+class TestRecordedCall(unittest.TestCase):
+    """Read-only provenance the Owner needs to judge a call; it never changes the planner's own answer."""
+
+    LEVELS = {"trigger": "130", "stop": "118", "target": "154"}
+
+    def _later(self, action, row_id=11):
+        return _call_row({}, op=None, condition=None, state=None, action=action, row_id=row_id,
+                         ts="2026-06-02T21:00:00Z", text=f"{action} ACME", session_id=f"later-{row_id}")
+
+    def test_superseded_by_is_reported_in_every_state(self):
+        call = _call_row(self.LEVELS)
+        unusable = _live_state([_live_row(validity="INVALID", freshness="UNAVAILABLE")])
+        for later, live, expected, state in (
+            ([], None, None, "TRIGGER_CONFIRMED"),
+            ([self._later("TRIM")], None, "DEFENSIVE_CALL", "INVALIDATED"),
+            ([self._later("TRIM")], unusable, "DEFENSIVE_CALL", "DATA_INSUFFICIENT_OR_STALE"),
+            ([self._later("BUY")], unusable, "NEWER_BUY", "DATA_INSUFFICIENT_OR_STALE"),
+            ([self._later("BUY"), self._later("AVOID", 12)], None, "DEFENSIVE_CALL", "INVALIDATED"),
+            ([self._later("HOLD")], None, None, "TRIGGER_CONFIRMED"),
+        ):
+            with self.subTest(expected=expected, state=state):
+                cand = next(c for c in _run([call, *later], live_state=live)["candidates"] if c["plan_key"] == "id:10")
+                self.assertEqual(cand["superseded_by"], expected)
+                self.assertEqual(cand["planner_state"], state)
+
+    def test_text_is_shown_with_secrets_and_balances_removed(self):
+        cand = _run(_call_row(self.LEVELS, text="BUY ACME above $130, stop $118. Unallocated cash is $4,321.55; about €3,900 free."))["candidates"][0]
+        self.assertTrue(cand["recorded_call"]["from_council_reply"])
+        self.assertIn("BUY ACME above $130, stop $118", cand["recorded_call"]["text"])
+        self.assertNotRegex(cand["recorded_call"]["text"], r"4,321|3,900")
+        self.assertFalse(cand["recorded_call"]["text_truncated"])
+        long = _run(_call_row(self.LEVELS, text="BUY ACME above $130. " + "x" * 900))["candidates"][0]["recorded_call"]
+        self.assertEqual((len(long["text"]), long["text_truncated"]), (500, True))
+
+    def test_very_long_stored_text_is_bounded_before_redaction(self):
+        with patch.object(ep, "redact_balances", wraps=ep.redact_balances) as red:
+            out = ep._recorded_call({"id": 10, "transcript_text": "1," * 30000}, {"id": 10}, {})
+        self.assertLessEqual(len(red.call_args.args[0]), 2000)
+        self.assertTrue(out["text_truncated"])
+
+    def test_summary_gives_no_live_figures_without_a_usable_quote(self):
+        unusable = _live_state([_live_row(validity="INVALID", freshness="UNAVAILABLE")])
+        text = _run(_call_row(self.LEVELS), live_state=unusable)["candidates"][0]["plain_summary"]
+        self.assertIn("Stop $118.00.", text)
+        self.assertNotRegex(text, r"%|R:R")
+
+    def test_backfilled_rows_are_not_presented_as_council_replies(self):
+        row = _call_row(self.LEVELS)
+        row["votes"]["source"] = "text_backfill"
+        self.assertFalse(_run(row)["candidates"][0]["recorded_call"]["from_council_reply"])
+
+    def test_text_needs_an_exact_decision_id(self):
+        row = _call_row(self.LEVELS)
+        votes = row["votes"]
+        self.assertIsNotNone(ep._recorded_call(row, {"id": 10}, votes)["text"])
+        for wb_row in ({"id": 9}, {"id": None}, {}):
+            self.assertIsNone(ep._recorded_call(row, wb_row, votes)["text"])
+        self.assertIsNone(ep._recorded_call(None, {"id": 10}, votes)["text"])
+
+    def test_halted_call_is_reported_in_every_state(self):
+        unusable = _live_state([_live_row(validity="INVALID", freshness="UNAVAILABLE")])
+        cand = _run(_call_row(self.LEVELS, council_halted=True), live_state=unusable)["candidates"][0]
+        self.assertEqual((cand["planner_state"], cand["council_halted_at_call"]), ("DATA_INSUFFICIENT_OR_STALE", True))
+
+
 class TestUncheckedGates(unittest.TestCase):
     """A buy rule that could not be evaluated must be reported, never read as clear."""
 

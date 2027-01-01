@@ -8,6 +8,13 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Feature: Human Opportunity Assessment in the Entry Opportunity Planner (Phase 4.4) (`static/entry_planner.js`, `static/styles.css`, `static/index.html`, `python/entry_planner.py`)
+- Each candidate has an **Assess this opportunity** panel: the Council's original wording, an "At call" vs "Now" table, and six review questions with the facts behind each. Gaps say why a value is missing. No score, verdict, order or alert is produced.
+- Your own view (Attractive / Monitor / Unattractive / Insufficient information) and a 280-character note are **temporary**: kept in page memory only, never sent, stored or logged, and cleared when the browser page is reloaded or left. They never change planner states or gates, and are offered only on calls recorded from a genuine Council reply.
+- With two or more candidates: a sort menu and a side-by-side comparison table. Open panels, notes, focus and caret now survive automatic refreshes.
+- A candidate without a usable quote no longer shows a price, percentages or reward/risk on its card or in its summary line.
+- Three read-only payload fields: `superseded_by`, `council_halted_at_call` and `recorded_call` (source check and wording, with secrets and cash balances removed). Planner states, gates, and waiting-buy and backtest methods are unchanged (`entry_planner.js?v=1.04`, `styles.css?v=20.08`).
+
 ### Fix: 10-year Treasury yield missing at the start of a new year (`python/bond_stress.py`)
 - Treasury has no file for a new year until its first trading day is published, and that 404 left the rates and credit state `UNAVAILABLE`, so rule A-3 could not apply. In the first 6 days of January a 404 for the new year now falls back to the previous year's file, unless this year's data has already loaded. The 6-day age limit, other errors, and the A-3 thresholds and caps are unchanged.
 

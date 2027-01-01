@@ -5,6 +5,8 @@
  *   - Research -> #research-entry-planner-card (companion card above Waiting-Buy Price Checks)
  *   - Portfolio -> #portfolio-entry-planner-summary (conditional cross-link when >= 1 candidate)
  *
+ * Human Opportunity Assessment: the Owner's own view per candidate, held in page memory only.
+ *
  * Strictly presentation-only:
  *   - Never places orders, arms alerts, stages proposals, or mixes with Decision Backtest hit rate.
  *   - Setup state and orthogonal gate overlay remain strictly distinct.
@@ -114,6 +116,8 @@
         lastFetchMs: 0,
         stateFilter: 'ALL',
         searchQuery: '',
+        sort: 'PLANNER',
+        shown: null,
     };
 
     function _eopEsc(value) {
@@ -223,11 +227,454 @@
         return `<span class="eop-state-badge ${_eopEsc(meta.cls)}" title="${_eopEsc(state || '')}">${_eopEsc(meta.glyph)} ${_eopEsc(meta.label)}</span>`;
     }
 
-    function _eopRenderCandidateCard(c) {
+    /* ── Human Opportunity Assessment (temporary, this page only) ──
+     * Choices and notes live in this Map and nowhere else: never fetched, stored, logged, exported through
+     * getState(), or used for sorting, filtering, planner state or gates. Notes reach the page only through
+     * textarea.value, never as HTML. */
+    const NOTE_MAX = 280;
+    const NOT_ASSESSED = 'NOT_ASSESSED';
+    const ASSESS_CHOICES = Object.freeze([
+        Object.freeze({ id: NOT_ASSESSED, label: 'Not assessed', hint: 'No view yet' }),
+        Object.freeze({ id: 'ATTRACTIVE', label: 'Attractive', hint: 'Worth further consideration' }),
+        Object.freeze({ id: 'MONITOR', label: 'Monitor', hint: 'Await better conditions' }),
+        Object.freeze({ id: 'UNATTRACTIVE', label: 'Unattractive', hint: 'Not worth further consideration' }),
+        Object.freeze({ id: 'INSUFFICIENT', label: 'Insufficient information', hint: 'Evidence is incomplete or unreliable' }),
+    ]);
+    const _assessments = new Map();
+    const _openPanels = new Set();
+    let _noteComposing = false;
+    let _renderWaiting = false;
+
+    const SORTS = Object.freeze({
+        PLANNER: Object.freeze({ label: 'Planner order' }),
+        NEWEST: Object.freeze({ label: 'Newest call first', dir: -1, val: (c) => Date.parse(c.decided_at_utc || c.decided_date || '') }),
+        OLDEST: Object.freeze({ label: 'Oldest call first', dir: 1, val: (c) => Date.parse(c.decided_at_utc || c.decided_date || '') }),
+        TICKER: Object.freeze({ label: 'Ticker A–Z' }),
+        DRIFT: Object.freeze({ label: 'Change since call, low to high', dir: 1, val: (c) => (_eopPriced(c) ? _eopNum(_eopObj(_eopObj(c.drift).vs_call).delta_pct) : null) }),
+        RR_NET: Object.freeze({ label: 'Net reward/risk, high to low', dir: -1, val: _eopNetRr }),
+    });
+
+    const OUTCOME_TEXT = Object.freeze({
+        PRICE_REACHED: 'Price condition met after the call. Not a purchase.',
+        ALREADY_MET: 'Price condition was already met when the call was made. Not a purchase.',
+        STILL_WATCHING: 'Price condition not met yet on completed daily prices.',
+        NOT_REACHED: 'Price condition was not met within the 20-session window.',
+        STOP_BEFORE_ENTRY: 'Price crossed the stated stop before the entry condition was met.',
+        INVALIDATED_AT_CALL: 'Price was already past the stated stop when the call was made.',
+        DECISION_DAY_UNCLEAR: 'Daily prices cannot show whether the condition was met before or after the call that day.',
+        NOT_CHECKABLE: 'The stated condition cannot be checked from prices alone.',
+        NO_PRICE_HISTORY: 'No price history is available to check the condition.',
+    });
+
+    const REASON_TEXT = Object.freeze({
+        BEYOND_WATCH_WINDOW: 'past the 20-session window',
+        PRICE_CAP_EXCEEDED: 'above the stated maximum',
+        REGIME_CHANGED: 'market regime changed',
+        COUNCIL_HALTED_AT_CALL: 'the Council was halted at the call',
+        SUPERSEDED_BY_NEWER_CALL: 'a later buy call was logged',
+        SUPERSEDED_BY_DEFENSIVE_CALL: 'a later call turned defensive',
+        STOP_DISTANCE_EXCEEDS_ENH_119: 'stop is far away compared with normal daily moves',
+        TARGET_ALREADY_EXCEEDED: 'price is already at or past the target',
+        BELOW_FRICTION_HURDLE: 'remaining upside does not cover estimated costs',
+        STOP_TOUCHED_AFTER_REACH: 'stop was touched after the entry condition was met',
+        STOP_BREACHED_LIVE: 'price is at or below the stop',
+        STOP_BEFORE_ENTRY: 'stop was crossed before entry',
+        INVALIDATED_AT_CALL: 'already past the stop at the call',
+        SAME_DAY_STOP_ORDER_UNCLEAR: 'entry and stop were hit on the same day, order unclear',
+        OFF_HOURS_PRINT_NORDEA_BLACKOUT: 'touched outside regular trading hours',
+        MARKET_CLOSED_REFERENCE: 'market is closed',
+        NEEDS_CLOSE_OPEN_SESSION: 'needs a daily close to confirm',
+        AWAITING_PRICE_CONDITION: 'waiting for the stated price',
+        LIVE_RTH_TRIGGER_TOUCH: 'touched in regular trading hours',
+        PRICE_REACHED: 'price condition met',
+        ALREADY_MET: 'condition already met at the call',
+        NO_PRICE_HISTORY: 'no price history',
+        NOT_CHECKABLE: 'condition cannot be checked from prices alone',
+        DECISION_DAY_UNCLEAR: 'order of events on the call day is unclear',
+        NO_QUOTE_AT_CALL: 'no current quote when the call was made',
+        NEEDS_MORE_THAN_PRICE: 'the condition needs more than a price',
+        UNTRACKED_IN_LIVE_FEED: 'ticker is not in the live feed',
+        LIVE_QUOTE_UNAVAILABLE: 'no usable current quote',
+        PRICE_BASIS_UNCLEAR: 'price history does not match the price at the call',
+        BARS_INCOMPLETE: 'some daily prices are missing',
+        TERMS_UNCLEAR: 'the stated price terms are unclear',
+        TERMS_UNREADABLE: 'the stated price terms could not be read',
+        TEXT_INCOMPLETE: 'the saved wording is incomplete',
+    });
+
+    function _eopObj(v) {
+        return v && typeof v === 'object' ? v : {};
+    }
+
+    // A row can carry a price that the planner marked unusable; such a price must never look current.
+    function _eopPriced(c) {
+        return c.quote_mode !== 'UNAVAILABLE' && _eopNum(_eopObj(c.live_quote).price) !== null;
+    }
+
+    function _eopNetRr(c) {
+        const rr = _eopObj(c.risk_reward);
+        return _eopPriced(c) && rr.rr_status === 'OK' ? _eopNum(rr.rr_net) : null;
+    }
+
+    function _eopSorted(rows) {
+        const spec = SORTS[_eopState.sort];
+        if (!spec || _eopState.sort === 'PLANNER') return rows;
+        const tie = (a, b) => String(a.plan_key || '').localeCompare(String(b.plan_key || ''));
+        if (!spec.val) return [...rows].sort((a, b) => String(a.ticker || '').localeCompare(String(b.ticker || '')) || tie(a, b));
+        const valued = new Map(rows.map((c) => [c, spec.val(c)]));
+        return [...rows].sort((a, b) => {
+            const [x, y] = [valued.get(a), valued.get(b)];
+            const [xBad, yBad] = [x === null || Number.isNaN(x), y === null || Number.isNaN(y)];
+            if (xBad || yBad) return (xBad - yBad) || tie(a, b); // missing values last, either direction
+            return (x - y) * spec.dir || tie(a, b);
+        });
+    }
+
+    function _eopEt(iso) {
+        const ms = Date.parse(iso || '');
+        if (Number.isNaN(ms)) return '';
+        return `${new Date(ms).toLocaleString('en-GB', { timeZone: 'America/New_York', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} ET`;
+    }
+
+    // Assessment needs one certain identity: a genuine Council reply whose key appears once.
+    function _eopAssessKey(c) {
+        const key = String(c.plan_key || '');
+        const rows = (_eopState.shown && _eopState.shown.candidates) || [];
+        if (!key || _eopObj(c.recorded_call).from_council_reply !== true) return '';
+        return rows.filter((r) => String(r.plan_key || '') === key).length === 1 ? key : '';
+    }
+
+    function _eopIdent(c) {
+        return [c.ticker, c.action, c.decided_at_utc].join('|');
+    }
+
+    function _eopAssessment(c) {
+        const key = _eopAssessKey(c);
+        const held = key ? _assessments.get(key) : null;
+        return held && held.ident === _eopIdent(c) ? held : { choice: NOT_ASSESSED, note: '' };
+    }
+
+    function _eopSetAssessment(c, patch) {
+        const key = _eopAssessKey(c);
+        if (!key) return;
+        const next = { ..._eopAssessment(c), ...patch, ident: _eopIdent(c) };
+        if (next.choice === NOT_ASSESSED && !next.note) _assessments.delete(key);
+        else _assessments.set(key, next);
+    }
+
+    function _eopChoiceLabel(id) {
+        return (ASSESS_CHOICES.find((x) => x.id === id) || ASSESS_CHOICES[0]).label;
+    }
+
+    function _eopAway(pct, down) {
+        const n = _eopNum(pct);
+        if (n === null) return null;
+        return `${Math.abs(n).toFixed(2)}% ${down ? 'below' : 'above'} current price`;
+    }
+
+    // "At call" against "Now", from payload fields only. Every gap says why instead of showing a blank.
+    function _eopThenNowRows(c) {
+        const raw = _eopObj(c.raw_levels);
+        const comparable = c.split_factor != null;
+        const lv = comparable ? _eopObj(c.adjusted_levels) : raw;
+        const d = _eopObj(c.drift);
+        const rr = _eopObj(c.risk_reward);
+        const rd = _eopObj(c.regime_diff);
+        const priced = _eopPriced(c);
+        const gap = !priced ? 'No usable quote' : (!comparable ? 'Not compared (split basis unknown)' : null);
+        const asStated = comparable ? '' : ' (as stated)';
+        const level = (v, pre = '') => (v != null ? `${pre}${_eopMoney(v)}${asStated}` : 'Not stated');
+        const delta = (x, name) => {
+            const o = _eopObj(x);
+            if (gap) return gap;
+            if (o.delta_pct == null) return 'Not available';
+            const atr = o.delta_atr != null ? ` (${Math.abs(o.delta_atr)}× ATR)` : '';
+            return `${_eopSignedPct(o.delta_pct, 2, false)}${atr} vs ${name}`;
+        };
+        const rows = [];
+        const add = (item, then, now) => rows.push([item, then, now]);
+
+        const mode = { LIVE_RTH: 'live', EXTENDED_HOURS: 'extended hours', MARKET_CLOSED_REFERENCE: 'last close, not live' }[c.quote_mode] || '';
+        const callPrice = _eopObj(d.vs_call);
+        add('Price', lv.price_at_call != null ? `${_eopMoney(lv.price_at_call)}${asStated}` : 'Not recorded',
+            priced
+                ? `${_eopMoney(c.live_quote.price)} (${mode})${callPrice.delta_pct != null && comparable ? ` · ${delta(callPrice, 'call')}` : ''}`
+                : 'No usable quote');
+        if (lv.trigger != null) {
+            const side = { '>=': 'At or above ', '<=': 'At or below ' }[c.trigger_op] || '';
+            add('Entry trigger', `${level(lv.trigger, side)}${c.needs_close ? ', on a daily close' : ''}`, delta(d.vs_trigger, 'trigger'));
+        }
+        if (lv.limit != null) add('Limit price', level(lv.limit), delta(d.vs_limit, 'limit'));
+        if (lv.max_price != null) add('Stated maximum', level(lv.max_price), delta(d.vs_max_price, 'maximum'));
+        if (lv.trigger == null && lv.limit == null && lv.max_price == null) add('Entry price', 'Not stated', '—');
+
+        let stopNow = 'Cannot be measured: no stop stated';
+        if (lv.stop != null) {
+            const risk = _eopNum(rr.risk_pct);
+            stopNow = gap || (rr.rr_status === 'STOP_BREACHED' ? 'Price is at or below the stop'
+                : (risk !== null ? `${_eopAway(risk, true)}${rr.stop_atr_mult != null ? ` · ${rr.stop_atr_mult}× ATR` : ''}` : 'Not available'));
+        }
+        add('Stop', level(lv.stop), stopNow);
+        let targetNow = 'Cannot be measured: no target stated';
+        if (lv.target != null) {
+            const reward = _eopNum(rr.reward_pct);
+            targetNow = gap || (reward === null ? 'Not available' : (reward <= 0 ? 'Price is at or past the target' : _eopAway(reward, false)));
+        }
+        add('Target', level(lv.target), targetNow);
+
+        const basis = { trigger: 'trigger', limit: 'limit', max_price: 'maximum' }[rr.orig_basis];
+        const why = { NO_STOP_STATED: 'Needs a stated stop', NO_TARGET_STATED: 'Needs a stated target', STOP_BREACHED: 'Not measured: at or below the stop', TARGET_ALREADY_EXCEEDED: 'Not measured: at or past the target' }[rr.rr_status] || 'Not available';
+        const thenWhy = priced && ['STOP_BREACHED', 'TARGET_ALREADY_EXCEEDED'].includes(rr.rr_status) ? 'Not calculated once price passes the stop or target' : (priced ? why : 'Not available');
+        add('Reward/risk', !comparable ? gap || 'Not available' : (rr.rr_orig != null ? `${rr.rr_orig}× before costs${basis ? `, from the ${basis}` : ''}` : thenWhy),
+            gap || (rr.rr_status === 'OK' && rr.rr_curr != null ? `${rr.rr_curr}× before costs · ${rr.rr_net != null ? `${rr.rr_net}× after costs` : 'no reward left after costs'}` : why));
+        const known = (r) => r && !['UNAVAILABLE', 'UNKNOWN'].includes(String(r).toUpperCase());
+        add('Market regime', known(rd.decision_regime) ? _eopFriendlyRegime(rd.decision_regime) : 'Not recorded',
+            known(rd.current_regime) ? _eopFriendlyRegime(rd.current_regime) : 'Not available');
+        add('VIX', rd.decision_vix != null ? String(rd.decision_vix) : 'Not recorded', rd.current_vix != null ? String(rd.current_vix) : 'Not available');
+        return rows;
+    }
+
+    // The six review questions, each with at most three facts the table does not already show.
+    function _eopReviewGuide(c) {
+        const gate = _eopObj(c.gate_overlay);
+        const pf = _eopObj(c.portfolio_context);
+        const rr = _eopObj(c.risk_reward);
+        const rd = _eopObj(c.regime_diff);
+        const d = _eopObj(c.drift);
+        const q = _eopObj(c.live_quote);
+        const adv = Array.isArray(c.advisory_warnings) ? c.advisory_warnings : [];
+        const priced = _eopPriced(c);
+        const reasons = (Array.isArray(c.reason_codes) ? c.reason_codes : [])
+            .map((r) => REASON_TEXT[r] || _friendlyEnum(_eopFriendlyReason(r)).toLowerCase()).filter(Boolean);
+
+        const later = {
+            DEFENSIVE_CALL: 'Superseded: a later Council call on this ticker turned defensive.',
+            NEWER_BUY: 'Superseded: a later buy call on this ticker was logged.',
+        }[c.superseded_by] || (c.superseded_by === null
+            ? 'No clear later buy, sell, trim or avoid call was found (unclear or conflicting calls are not counted). That alone does not mean the thesis still holds.'
+            : 'Later calls were not checked.');
+        const validity = [`Planner: ${(STATE_META[c.planner_state] || {}).label || 'Unknown'}${reasons.length ? ` (${reasons.join('; ')})` : ''}.`, later];
+        if (c.council_halted_at_call) validity.push('The Council was halted by a safety check when it made this call.');
+
+        const entry = [`${OUTCOME_TEXT[c.waiting_buy_outcome] || 'Price check result not available.'}${c.resolved_date ? ` Date: ${c.resolved_date}.` : ''}`];
+        if (!priced || c.split_factor == null) entry.push('Current price cannot be compared with the original entry.');
+        else if (d.cap_price == null) entry.push(c.trigger_op === '<=' ? 'The call buys at or below the trigger; no separate maximum was stated.' : 'No limit or maximum entry price was stated.');
+        else if (d.cap_applies === true) entry.push(d.cap_breached === true ? `Price is above the stated ceiling of ${_eopMoney(d.cap_price)}.` : (d.cap_breached === false ? `Price is within the stated ceiling of ${_eopMoney(d.cap_price)}.` : 'Cannot tell whether price is above the stated ceiling.'));
+        else if (d.cap_applies === false) entry.push('The limit is not in play yet: the price has not fallen to it.');
+        else entry.push('Cannot tell whether the stated limit acts as a ceiling.');
+        if (adv.includes('SLIPPED_BACK_BELOW_TRIGGER')) entry.push('Met earlier; price is now back below the trigger.');
+        else if (adv.includes('STOP_LEVEL_CROSSED_BEFORE_REACH')) entry.push('Price went below the stated stop before the entry condition was met.');
+
+        const reward = [];
+        if (rr.rr_status === 'OK' && priced && c.split_factor != null) {
+            reward.push(`After-cost figure uses estimated Nordea costs of ${rr.friction_round_trip_pct ?? '—'}% round trip, without the minimum fee.`);
+            reward.push('Reward/risk rises sharply as price nears the stop, so a high figure is not automatically better.');
+        } else {
+            reward.push(!priced || c.split_factor == null ? 'Cannot be measured from the data available now.'
+                : (rr.rr_status === 'STOP_BREACHED' ? 'Price is at or below the stated stop.'
+                    : (rr.rr_status === 'TARGET_ALREADY_EXCEEDED' ? 'Price is at or past the stated target.'
+                        : 'The call did not state both a stop and a target, so reward/risk cannot be measured.')));
+        }
+
+        const gates = (Array.isArray(gate.active_gates) ? gate.active_gates : []).map((g) => `${_eopFriendlyRule(g.rule_id)} (${g.severity === 'BLOCK' ? 'blocks buys' : 'caps size'})`);
+        const unchecked = _eopUncheckedNames(gate.unchecked_gates);
+        const market = [`Active buy rules: ${gates.length ? gates.join(', ') : 'no block or cap found in the checks run'}.`];
+        if (!Array.isArray(rd.decision_active_vetoes)) market.push('Vetoes at the time of the call were not recorded.');
+        else {
+            const fresh = Array.isArray(rd.new_blocking_vetoes) ? rd.new_blocking_vetoes : [];
+            market.push(fresh.length ? `Active now, not recorded at the call: ${fresh.map(_eopFriendlyRule).join(', ')}.` : 'No new market-wide veto since the call among the rules checked.');
+        }
+        if (priced && adv.includes('BELOW_VWAP_ENH_87')) market.push('Price is below today’s volume-weighted average.');
+        else if (gate.sec_dilution_status === 'DILUTION_VETO') market.push('A recent SEC filing flags possible share dilution.');
+
+        const weight = (v) => (v != null ? `${v}% of the portfolio` : 'weight not available');
+        const cap = _eopNum(gate.size_cap);
+        const portfolio = [
+            pf.held ? `Already held: ${weight(pf.weight_pct)}.` : 'Not in the current holdings data.',
+            pf.sector ? `${pf.sector} sector: ${pf.sector_weight_pct != null ? weight(pf.sector_weight_pct) : 'no holdings found'}.` : 'Sector not available.',
+        ];
+        if (pf.already_entered_in_journal) portfolio.push('The trade journal shows a buy after this call.');
+        else if (pf.pending_proposal) portfolio.push('A proposal for this ticker is waiting for review.');
+        else if ((cap === null || cap >= 1) && Array.isArray(gate.active_gates) && gate.active_gates.some((g) => g.severity !== 'BLOCK')) portfolio.push('A size cap rule is active; see the rules in question 4.');
+        else portfolio.push(cap !== null && cap < 1 ? `New buys are limited to ${Math.round(cap * 100)}% of normal size.` : 'No size cap found in the checks run.');
+
+        const sec = { CLEAR: 'SEC filings: no recent dilution warning', DILUTION_VETO: 'SEC filings: dilution warning', UNCHECKED_CACHE_STALE: 'SEC filings: saved copy is out of date' }[gate.sec_dilution_status] || 'SEC filings: not checked';
+        const evidence = [
+            priced ? `${(QUOTE_MODE_META[c.quote_mode] || QUOTE_MODE_META.UNAVAILABLE).label} quote${_eopEt(q.observation_time) ? ` from ${_eopEt(q.observation_time)}` : ', time not available'}${q.freshness ? ` (${String(q.freshness).toLowerCase()})` : ''}.` : 'No usable quote right now.',
+            `${c.split_factor == null ? 'Share splits since the call: not checked' : (Number(c.split_factor) !== 1 ? 'Prices are adjusted for a share split since the call' : 'No share split found since the call')}. ${sec}.`,
+            unchecked.length ? `Not checked, data unavailable: ${unchecked.join(', ')}.` : 'Volatility, SPY gamma and rates/credit checks had data.',
+        ];
+
+        return [
+            ['Recommendation validity', 'Is the original Council thesis still intact?', validity],
+            ['Entry attractiveness', 'Is the current price still consistent with the original entry conditions?', entry],
+            ['Risk/reward', 'Is the remaining reward reasonable for the downside and costs?', reward],
+            ['Market conditions', 'Have the regime, vetoes or sector conditions got worse?', market, 'rotation', 'Open sector rotation'],
+            ['Portfolio suitability', 'Do your portfolio limits allow further consideration?', portfolio, 'portfolio', 'Open portfolio'],
+            ['Evidence quality', 'Is the information fresh and complete enough?', evidence],
+        ];
+    }
+
+    function _eopAssessPanel(c, idx) {
+        const key = _eopAssessKey(c);
+        const pid = _eopEsc(String(c.plan_key || ''));
+        const call = _eopObj(c.recorded_call);
+        const when = _eopEt(c.decided_at_utc) || c.decided_date || 'time not recorded';
+        const quote = call.text
+            ? `<blockquote class="eop-call-text">${_eopEsc(_stripRuleIds(call.text).replace(/\*\*/g, '').replace(/\s+([.,;:])(?=\s|$)/g, '$1'))}${call.text_truncated ? ' … (shortened)' : ''}</blockquote>`
+            : '<p class="eop-audit-copy">The Council’s original wording is not available for this call.</p>';
+        const hidden = /\[balance redacted\]/.test(call.text || '')
+            ? '<p class="eop-audit-copy">Amounts that could be account balances are hidden, which can include a stated price. The table shows the recorded levels.</p>' : '';
+        const splitNote = c.split_factor != null && Number(c.split_factor) !== 1 ? ' (levels adjusted for a later share split; the wording above is not)' : '';
+        const rows = _eopThenNowRows(c)
+            .map(([item, then, now]) => `<tr><th scope="row">${_eopEsc(item)}</th><td>${_eopEsc(then)}</td><td>${_eopEsc(now)}</td></tr>`).join('');
+        const guide = _eopReviewGuide(c).map(([title, ask, facts, jump, jumpLabel]) => `<li>
+                <strong>${_eopEsc(title)}</strong> <span>${_eopEsc(ask)}</span>
+                <ul>${facts.map((f) => `<li>${_eopEsc(f)}</li>`).join('')}</ul>
+                ${jump ? `<button type="button" class="glow-btn outline mini" data-eop-jump="${jump}">${_eopEsc(jumpLabel)} →</button>` : ''}
+            </li>`).join('');
+        const controls = key
+            ? `<fieldset class="eop-view-box" data-eop-assess-key="${pid}">
+                <legend>Your view of ${_eopEsc(c.ticker)} (not a system rating)</legend>
+                <p class="eop-temp-note">Temporary only — not saved.</p>
+                <div class="eop-choices">${ASSESS_CHOICES.map((o) => `<label class="eop-choice"><input type="radio" name="eop-view-${idx}" value="${o.id}" autocomplete="off" data-eop-fid="${pid}|${o.id}"><span>${o.label}<small>${o.hint}</small></span></label>`).join('')}</div>
+                <label class="eop-note-label">Note for yourself (optional)
+                    <textarea rows="2" maxlength="${NOTE_MAX}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" writingsuggestions="false" data-eop-note="1" data-eop-fid="${pid}|note"></textarea>
+                </label>
+                <button type="button" class="glow-btn outline mini" data-eop-reset-one="1" data-eop-fid="${pid}|reset">Reset this view</button>
+            </fieldset>`
+            : '<p class="wb-detail-warn">A view cannot be added here: this row is not confirmed as a single, genuine Council reply.</p>';
+        return `<details class="eop-details eop-assess" data-eop-panel="${pid}|assess">
+            <summary data-eop-fid="${pid}|assess">Assess this opportunity</summary>
+            <div class="eop-assess-body">
+                <div>
+                    <div class="wb-detail-heading">What the Council said</div>
+                    <p class="eop-audit-copy">${_eopEsc(c.action || 'Call')} · ${_eopEsc(when)}</p>
+                    ${quote}${hidden}
+                    <table class="eop-then-now">
+                        <caption>Original call compared with now${splitNote}</caption>
+                        <thead><tr><th scope="col">Item</th><th scope="col">At call</th><th scope="col">Now</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>
+                <div>
+                    <div class="wb-detail-heading">Questions to ask yourself</div>
+                    <ol class="eop-guide">${guide}</ol>
+                </div>
+                ${controls}
+            </div>
+        </details>`;
+    }
+
+    function _eopAssessHeader(rows) {
+        const many = rows.length > 1;
+        const sortSel = many
+            ? `<label class="eop-sort">Sort <select id="eop-sort" autocomplete="off" data-eop-fid="sort">${Object.entries(SORTS).map(([k, s]) => `<option value="${k}"${_eopState.sort === k ? ' selected' : ''}>${_eopEsc(s.label)}</option>`).join('')}</select></label>
+               <button type="button" class="glow-btn outline mini" id="eop-reset-all" data-eop-fid="reset-all">Reset all views</button>`
+            : '';
+        return `<section class="eop-assess-head" aria-labelledby="eop-assess-title">
+            <div class="eop-assess-title-row">
+                <h4 id="eop-assess-title">Human Opportunity Assessment</h4>
+                <span class="eop-temp-note">Temporary only — not saved.</span>
+            </div>
+            <p class="eop-basis-note">Review the original Council recommendation against the current market, entry conditions, risk/reward and portfolio context. Your assessment is temporary and is not recorded. Reloading or leaving the browser page clears it.</p>
+            ${many ? `<div class="eop-assess-tools">${sortSel}</div>` : ''}
+        </section>`;
+    }
+
+    function _eopCompareTable(rows) {
+        if (rows.length < 2) return '';
+        const body = rows.map((c) => {
+            const d = _eopObj(_eopObj(c.drift).vs_call);
+            const net = _eopNetRr(c);
+            const spent = _eopPriced(c) && _eopObj(c.risk_reward).rr_status === 'OK';
+            const tag = { EXTENDED_HOURS: ' (ext hrs)', MARKET_CLOSED_REFERENCE: ' (last close)' }[c.quote_mode] || '';
+            return `<tr>
+                <th scope="row">${_eopEsc(c.ticker || '—')} <small>${_eopEsc(c.action || '')}</small></th>
+                <td data-eop-view-cell="${_eopEsc(_eopAssessKey(c))}"></td>
+                <td>${_eopEsc(c.decided_date || '—')}</td>
+                <td>${_eopStateBadge(c.planner_state)}</td>
+                <td>${_eopGateBadge(c.gate_overlay)}</td>
+                <td>${_eopPriced(c) && d.delta_pct != null ? _eopEsc(_eopSignedPct(d.delta_pct, 1, false) + tag) : 'Not available'}</td>
+                <td>${net !== null ? `${_eopEsc(String(net))}×` : (spent ? 'None left' : 'Not available')}</td>
+            </tr>`;
+        }).join('');
+        return `<details class="eop-details" data-eop-panel="compare">
+            <summary data-eop-fid="compare">Compare ${rows.length} candidates side by side</summary>
+            <div class="eop-compare-wrap" role="region" aria-label="Candidate comparison" tabindex="0">
+                <table class="eop-compare">
+                    <thead><tr><th scope="col">Ticker</th><th scope="col">Your view</th><th scope="col">Call</th><th scope="col">Planner state</th><th scope="col">Rules</th><th scope="col">Since call</th><th scope="col">Reward/risk after costs</th></tr></thead>
+                    <tbody>${body}</tbody>
+                </table>
+            </div>
+        </details>`;
+    }
+
+    function _eopCandidateFor(el) {
+        const box = el && el.closest ? el.closest('#research-entry-planner-card [data-eop-assess-key]') : null;
+        const rows = (_eopState.shown && _eopState.shown.candidates) || [];
+        return box ? rows.find((c) => _eopAssessKey(c) === box.dataset.eopAssessKey) || null : null;
+    }
+
+    // Paints choices and notes from memory onto the current page, through DOM properties only.
+    function _eopPaintAssessments() {
+        const card = document.getElementById('research-entry-planner-card');
+        if (!card) return;
+        const views = new Map();
+        for (const c of (_eopState.shown && _eopState.shown.candidates) || []) {
+            const key = _eopAssessKey(c);
+            if (key) views.set(key, _eopAssessment(c));
+        }
+        card.querySelectorAll('[data-eop-assess-key]').forEach((box) => {
+            const a = views.get(box.dataset.eopAssessKey) || { choice: NOT_ASSESSED, note: '' };
+            box.querySelectorAll('input[type="radio"]').forEach((r) => { r.checked = r.value === a.choice; });
+            const note = box.querySelector('textarea');
+            if (note && note.value !== a.note) note.value = a.note;
+            box.querySelector('[data-eop-reset-one]').disabled = a.choice === NOT_ASSESSED && !a.note;
+        });
+        card.querySelectorAll('[data-eop-view-chip]').forEach((chip) => {
+            const a = views.get(chip.dataset.eopViewChip);
+            chip.hidden = !a || a.choice === NOT_ASSESSED;
+            chip.textContent = chip.hidden ? '' : `Your view: ${_eopChoiceLabel(a.choice)}`;
+        });
+        card.querySelectorAll('[data-eop-view-cell]').forEach((cell) => {
+            const a = views.get(cell.dataset.eopViewCell);
+            cell.textContent = a ? _eopChoiceLabel(a.choice) : '—';
+        });
+        const all = document.getElementById('eop-reset-all');
+        if (all) all.disabled = _assessments.size === 0;
+    }
+
+    // The body is rebuilt on every refresh and filter, so open panels, focus and caret are carried across.
+    function _eopCaptureUi(body) {
+        body.querySelectorAll('details[data-eop-panel]').forEach((el) => {
+            if (el.open) _openPanels.add(el.dataset.eopPanel);
+            else _openPanels.delete(el.dataset.eopPanel);
+        });
+        const el = document.activeElement;
+        if (!el || !body.contains(el) || !el.dataset.eopFid) return null;
+        const caret = el.tagName === 'TEXTAREA' ? [el.selectionStart, el.selectionEnd, el.scrollTop] : null;
+        return { fid: el.dataset.eopFid, caret };
+    }
+
+    function _eopRestoreUi(body, focus) {
+        body.querySelectorAll('details[data-eop-panel]').forEach((el) => { el.open = _openPanels.has(el.dataset.eopPanel); });
+        _eopPaintAssessments();
+        if (!focus) return;
+        const el = [...body.querySelectorAll('[data-eop-fid]')].find((x) => x.dataset.eopFid === focus.fid);
+        if (!el || el.disabled) return;
+        el.focus({ preventScroll: true });
+        if (focus.caret) {
+            el.setSelectionRange(focus.caret[0], focus.caret[1]);
+            el.scrollTop = focus.caret[2];
+        }
+    }
+
+    function _eopRenderCandidateCard(c, idx) {
         const lv = (c.adjusted_levels && typeof c.adjusted_levels === 'object') ? c.adjusted_levels : {};
         const rawLv = (c.raw_levels && typeof c.raw_levels === 'object') ? c.raw_levels : {};
         const q = (c.live_quote && typeof c.live_quote === 'object') ? c.live_quote : {};
-        const drift = (c.drift && typeof c.drift === 'object') ? c.drift : {};
+        const drift = _eopPriced(c) ? _eopObj(c.drift) : {};
         const rr = (c.risk_reward && typeof c.risk_reward === 'object') ? c.risk_reward : {};
         const gate = (c.gate_overlay && typeof c.gate_overlay === 'object') ? c.gate_overlay : {};
         const pf = (c.portfolio_context && typeof c.portfolio_context === 'object') ? c.portfolio_context : {};
@@ -235,7 +682,8 @@
         const adv = Array.isArray(c.advisory_warnings) ? c.advisory_warnings : [];
         const reasons = Array.isArray(c.reason_codes) ? c.reason_codes : [];
 
-        const spotVal = _eopNum(q.price);
+        const priced = _eopPriced(c);
+        const spotVal = priced ? _eopNum(q.price) : null;
         const qTag = c.quote_mode === 'LIVE_RTH'
             ? '<span class="eop-inline-tag eop-q-live">live</span>'
             : (c.quote_mode === 'MARKET_CLOSED_REFERENCE'
@@ -257,7 +705,10 @@
         let stopSub = 'Downside unavailable';
         if (lv.stop != null) {
             const riskPct = _eopNum(rr.risk_pct);
-            if (rr.rr_status === 'STOP_BREACHED') {
+            if (!priced) {
+                stopMain = '<span class="text-muted">No usable quote</span>';
+                stopSub = `Stop ${_eopMoney(lv.stop)}`;
+            } else if (rr.rr_status === 'STOP_BREACHED') {
                 stopMain = `<span class="text-red">✕ Below stop</span>`;
                 stopSub = `Stop ${_eopMoney(lv.stop)}`;
             } else if (riskPct !== null) {
@@ -278,6 +729,9 @@
         if (rr.rr_status === 'NO_TARGET_STATED') {
             upsideMain = '<span class="text-muted">No target stated</span>';
             upsideSub = 'R:R not calculated';
+        } else if (!priced && lv.target != null) {
+            upsideMain = '<span class="text-muted">No usable quote</span>';
+            upsideSub = `T1 ${_eopMoney(lv.target)}`;
         } else if (rr.rr_status === 'TARGET_ALREADY_EXCEEDED') {
             upsideMain = '<span class="eop-amber">Target reached</span>';
             upsideSub = `T1 ${_eopMoney(lv.target)} exceeded`;
@@ -287,7 +741,7 @@
             if (rr.rr_curr != null) {
                 const netTxt = rr.rr_net != null ? ` · net ${rr.rr_net}×` : '';
                 const origTxt = rr.rr_orig != null ? ` (was ${rr.rr_orig}×)` : '';
-                upsideSub = `T1 ${_eopMoney(lv.target)} · R:R ${rr.rr_curr}×${netTxt}${origTxt}`;
+                upsideSub = `T1 ${_eopMoney(lv.target)} · R:R ${rr.rr_curr}×${origTxt}${netTxt}`;
             } else {
                 upsideSub = `T1 ${_eopMoney(lv.target)} · ${rr.rr_status === 'NO_STOP_STATED' ? 'no stop' : 'R:R unavailable'}`;
             }
@@ -334,7 +788,7 @@
             : '';
 
         const frictionTxt = rr.friction_round_trip_pct != null
-            ? `${rr.friction_round_trip_pct}% round-trip floor${rr.breakeven_price_usd != null ? ` · breakeven ${_eopMoney(rr.breakeven_price_usd)}` : ''}`
+            ? `${rr.friction_round_trip_pct}% round-trip floor${priced && rr.breakeven_price_usd != null ? ` · breakeven ${_eopMoney(rr.breakeven_price_usd)}` : ''}`
             : '—';
 
         const stateMeta = STATE_META[c.planner_state] || {};
@@ -347,6 +801,8 @@
                     <span class="eop-cand-date">Call ${_eopEsc(c.decided_date || '—')}</span>
                     ${ageChip}
                     ${c.needs_close ? '<span class="wb-inline-tag">Close req.</span>' : ''}
+                    ${c.superseded_by ? '<span class="wb-inline-tag">Superseded</span>' : ''}
+                    <span class="eop-your-view" data-eop-view-chip="${_eopEsc(_eopAssessKey(c))}" hidden></span>
                 </div>
                 <div class="eop-cand-badges">
                     ${_eopStateBadge(c.planner_state)}
@@ -379,8 +835,9 @@
                     ${propChip}
                 </div>
             </div>
-            <details class="eop-details">
-                <summary>Audit trace, original levels &amp; gate details</summary>
+            ${_eopAssessPanel(c, idx)}
+            <details class="eop-details" data-eop-panel="${_eopEsc(c.plan_key || '')}|audit">
+                <summary data-eop-fid="${_eopEsc(c.plan_key || '')}|audit">Audit trace, original levels &amp; gate details</summary>
                 <div class="eop-audit-grid">
                     <div>
                         <div class="wb-detail-heading">Setup provenance</div>
@@ -436,6 +893,20 @@
     }
 
     function renderEntryPlanner(data) {
+        const body = document.getElementById('eop-body');
+        // Rebuilding the page mid-composition would break accented or Asian-language typing in a note.
+        if (_noteComposing && body && body.contains(document.activeElement)) {
+            _renderWaiting = true;
+            return;
+        }
+        _renderWaiting = false;
+        const focus = body ? _eopCaptureUi(body) : null;
+        _eopState.shown = data && Array.isArray(data.candidates) ? data : null;
+        _eopRenderPlanner(data);
+        if (body) _eopRestoreUi(body, focus);
+    }
+
+    function _eopRenderPlanner(data) {
         const card = document.getElementById('research-entry-planner-card');
         const body = document.getElementById('eop-body');
         const feedback = document.getElementById('eop-feedback');
@@ -500,7 +971,7 @@
             const ctx = data.context || {};
             const regTxt = _eopFriendlyRegime(ctx.regime);
             const unchecked = _eopUncheckedNames(ctx.unchecked_gates);
-            body.innerHTML = `<div class="eop-empty-line">No conditional buy setups awaiting entry review yet · Live regime: <strong>${_eopEsc(regTxt)}</strong> · ${unchecked.length ? `Not checked (data unavailable): ${_eopEsc(unchecked.join(', '))} · ` : ''}New waiting buys appear here once logged by the Council.</div>`;
+            body.innerHTML = `<div class="eop-empty-line">No conditional buy setups awaiting entry review yet · Live regime: <strong>${_eopEsc(regTxt)}</strong> · ${unchecked.length ? `Not checked (data unavailable): ${_eopEsc(unchecked.join(', '))} · ` : ''}New waiting buys appear here once logged by the Council, and you can assess each one.</div>`;
             return;
         }
 
@@ -540,19 +1011,19 @@
         const makePill = (key, label, cnt) => {
             const act = activeFilter === key;
             const zCls = (key !== 'ALL' && cnt === 0) ? ' is-zero' : '';
-            return `<button type="button" class="table-view-btn wb-pill${act ? ' active' : ''}${zCls}" data-eop-filter="${_eopEsc(key)}" aria-pressed="${act ? 'true' : 'false'}">${_eopEsc(label)} <span class="wb-pill-count">(${cnt})</span></button>`;
+            return `<button type="button" class="table-view-btn wb-pill${act ? ' active' : ''}${zCls}" data-eop-filter="${_eopEsc(key)}" data-eop-fid="pill|${_eopEsc(key)}" aria-pressed="${act ? 'true' : 'false'}">${_eopEsc(label)} <span class="wb-pill-count">(${cnt})</span></button>`;
         };
         const pillsHtml = makePill('ALL', 'All', data.candidates.length)
             + STATE_ORDER.map((k) => makePill(k, STATE_META[k].label, countOf(k))).join('');
 
         const q = (_eopState.searchQuery || '').trim().toLowerCase();
-        const filtered = data.candidates.filter((c) => {
+        const filtered = _eopSorted(data.candidates.filter((c) => {
             if (activeFilter !== 'ALL' && c.planner_state !== activeFilter) return false;
             if (!q) return true;
             const stLbl = (STATE_META[c.planner_state] || {}).label || '';
             const hay = [c.ticker, c.action, c.planner_state, stLbl, (c.reason_codes || []).join(' '), c.plain_summary || ''].join(' ').toLowerCase();
             return hay.includes(q);
-        });
+        }));
 
         const hasFilter = activeFilter !== 'ALL' || q.length > 0;
         const cardsHtml = filtered.length
@@ -589,12 +1060,14 @@
                     <span class="portfolio-kpi-sub">Fail-closed · never dropped</span>
                 </div>
             </div>
+            ${_eopAssessHeader(data.candidates)}
             <div class="wb-filter-bar">
                 <input type="search" id="eop-search-input" class="table-search-input wb-search-input" value="${_eopEsc(_eopState.searchQuery)}" placeholder="Filter ticker or reason…" aria-label="Filter entry candidates by ticker or reason">
                 <span class="card-hint" aria-live="polite">Showing ${filtered.length} of ${data.candidates.length} candidates</span>
                 ${hasFilter ? '<button type="button" id="eop-clear-filters-btn" class="glow-btn outline mini" data-eop-clear="1">Clear filters</button>' : ''}
             </div>
             <div id="eop-state-pills" class="table-view-toggle wb-outcome-pills" role="group" aria-label="Filter entry candidates by state">${pillsHtml}</div>
+            ${_eopCompareTable(filtered)}
             <div class="eop-candidates-list">${cardsHtml}</div>`;
     }
 
@@ -668,6 +1141,30 @@
                 renderEntryPlanner(_eopState.data);
                 return;
             }
+            if (t.closest('[data-eop-reset-one]')) {
+                const c = _eopCandidateFor(t);
+                if (!c) return;
+                _eopSetAssessment(c, { choice: NOT_ASSESSED, note: '' });
+                _eopPaintAssessments();
+                const first = t.closest('[data-eop-assess-key]').querySelector('input[type="radio"]');
+                if (first) first.focus({ preventScroll: true }); // the button is disabled now
+                return;
+            }
+            if (t.closest('#eop-reset-all')) {
+                _assessments.clear();
+                _eopPaintAssessments();
+                const sort = document.getElementById('eop-sort');
+                if (sort) sort.focus({ preventScroll: true });
+                return;
+            }
+            const jump = t.closest('#research-entry-planner-card [data-eop-jump]');
+            if (jump) {
+                const toSectors = jump.dataset.eopJump === 'rotation';
+                if (typeof setWorkspaceView === 'function') setWorkspaceView(toSectors ? 'opportunities' : 'portfolio');
+                const dest = document.getElementById(toSectors ? 'sector-rotation-card' : 'portfolio-health-card');
+                if (dest && typeof dest.scrollIntoView === 'function') dest.scrollIntoView({ block: 'start' });
+                return;
+            }
             if (t.closest('[data-eop-clear]')) {
                 _eopState.stateFilter = 'ALL';
                 _eopState.searchQuery = '';
@@ -686,8 +1183,46 @@
             }
         });
 
+        document.addEventListener('change', (ev) => {
+            const t = ev.target;
+            if (t && t.id === 'eop-sort') {
+                _eopState.sort = SORTS[t.value] ? t.value : 'PLANNER';
+                renderEntryPlanner(_eopState.shown);
+                return;
+            }
+            const c = t && t.type === 'radio' ? _eopCandidateFor(t) : null;
+            if (!c || !ASSESS_CHOICES.some((o) => o.id === t.value)) return;
+            _eopSetAssessment(c, { choice: t.value });
+            _eopPaintAssessments();
+        });
+
+        const isNote = (ev) => Boolean(ev.target && ev.target.dataset && ev.target.dataset.eopNote);
+        document.addEventListener('compositionstart', (ev) => { if (isNote(ev)) _noteComposing = true; });
+        const endComposing = (ev) => {
+            if (!_noteComposing || !isNote(ev)) return;
+            _noteComposing = false;
+            const c = _eopCandidateFor(ev.target);
+            if (c) _eopSetAssessment(c, { note: ev.target.value.slice(0, NOTE_MAX) });
+            if (_renderWaiting) renderEntryPlanner(_eopState.data);
+        };
+        document.addEventListener('compositionend', endComposing);
+        document.addEventListener('focusout', endComposing);
+
+        // Leaving or refreshing discards every view, including from a page the browser keeps for Back.
+        window.addEventListener('pagehide', () => {
+            _assessments.clear();
+            _eopPaintAssessments();
+        });
+
         document.addEventListener('input', (ev) => {
             const t = ev.target;
+            if (isNote(ev)) {
+                const c = _eopCandidateFor(t);
+                if (!c) return;
+                _eopSetAssessment(c, { note: t.value.slice(0, NOTE_MAX) });
+                _eopPaintAssessments();
+                return;
+            }
             if (t && t.id === 'eop-search-input') {
                 _eopState.searchQuery = t.value || '';
                 const selStart = t.selectionStart;

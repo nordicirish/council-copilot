@@ -111,7 +111,7 @@ const API = {
         },
         candidates: [
             {
-                plan_key: 'id:101', decision_id: 101, decided_date: '2026-12-20', age_calendar_days: 10,
+                plan_key: 'id:101', decision_id: 101, decided_at_utc: '2026-12-10T21:00:00Z', superseded_by: null, council_halted_at_call: false, recorded_call: { from_council_reply: true, text: 'BUY above $130 (ENH_57) <img src=x onerror=alert(1)>', text_truncated: false }, decided_date: '2026-12-20', age_calendar_days: 10,
                 ticker: 'ACME', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: true,
                 raw_levels: { price_at_call: 124.5, trigger: 130, stop: 118, target: 154 }, split_factor: 1.0,
                 adjusted_levels: { price_at_call: 124.5, trigger: 130, stop: 118, target: 154 },
@@ -128,7 +128,7 @@ const API = {
                 plain_summary: 'Spot $131.50 is +1.15% vs $130.00 trigger. Advisory: stop was crossed pre-reach.',
             },
             {
-                plan_key: 'id:102', decision_id: 102, decided_date: '2026-12-28', age_calendar_days: 2,
+                plan_key: 'id:102', decision_id: 102, decided_at_utc: '2026-12-11T21:00:00Z', superseded_by: null, council_halted_at_call: false, recorded_call: { from_council_reply: true, text: null, text_truncated: false }, decided_date: '2026-12-28', age_calendar_days: 2,
                 ticker: 'WAITX', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: true,
                 raw_levels: { trigger: 50, stop: 46 }, split_factor: 1.0, adjusted_levels: { trigger: 50, stop: 46 },
                 waiting_buy_outcome: 'STILL_WATCHING', quote_mode: 'LIVE_RTH',
@@ -141,7 +141,7 @@ const API = {
                 plain_summary: 'Spot $50.50 touched $50.00 trigger; awaiting close confirmation. No target stated.',
             },
             {
-                plan_key: 'id:103', decision_id: 103, decided_date: '2026-12-29', age_calendar_days: 1,
+                plan_key: 'id:103', decision_id: 103, decided_at_utc: '2026-12-12T21:00:00Z', superseded_by: null, council_halted_at_call: false, recorded_call: { from_council_reply: true, text: null, text_truncated: false }, decided_date: '2026-12-29', age_calendar_days: 1,
                 ticker: 'NVDA', action: 'ADD', price_condition: 'LIMIT', trigger_op: '<=', needs_close: false,
                 raw_levels: { limit: 115, target: 140 }, split_factor: 1.0, adjusted_levels: { limit: 115, target: 140 },
                 waiting_buy_outcome: 'STILL_WATCHING', quote_mode: 'LIVE_RTH',
@@ -154,7 +154,7 @@ const API = {
                 plain_summary: 'Spot $120.00 above $115.00 limit. Blocked by active risk/entry gate(s).',
             },
             {
-                plan_key: 'id:104', decision_id: 104, decided_date: '2026-11-10', age_calendar_days: 50,
+                plan_key: 'id:104', decision_id: 104, decided_at_utc: '2026-12-13T21:00:00Z', superseded_by: null, council_halted_at_call: false, recorded_call: { from_council_reply: true, text: null, text_truncated: false }, decided_date: '2026-11-10', age_calendar_days: 50,
                 ticker: 'OLD1', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: false,
                 raw_levels: { trigger: 20, max_price: 22, stop: 18 }, split_factor: 1.0, adjusted_levels: { trigger: 20, max_price: 22, stop: 18 },
                 waiting_buy_outcome: 'NOT_REACHED', quote_mode: 'LIVE_RTH',
@@ -165,7 +165,7 @@ const API = {
                 regime_diff: {}, portfolio_context: { held: false }, plain_summary: 'Beyond 20-session window.',
             },
             {
-                plan_key: 'id:105', decision_id: 105, decided_date: '2026-12-15', age_calendar_days: 15,
+                plan_key: 'id:105', decision_id: 105, decided_at_utc: '2026-12-14T21:00:00Z', superseded_by: 'DEFENSIVE_CALL', council_halted_at_call: false, recorded_call: { from_council_reply: true, text: null, text_truncated: false }, decided_date: '2026-12-15', age_calendar_days: 15,
                 ticker: 'STOPD', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: false,
                 raw_levels: { trigger: 40, stop: 36 }, split_factor: 1.0, adjusted_levels: { trigger: 40, stop: 36 },
                 waiting_buy_outcome: 'STOP_BEFORE_ENTRY', quote_mode: 'LIVE_RTH',
@@ -176,7 +176,7 @@ const API = {
                 regime_diff: {}, portfolio_context: { held: false }, plain_summary: 'Stop breached.',
             },
             {
-                plan_key: 'id:106', decision_id: 106, decided_date: '2026-12-12', age_calendar_days: 18,
+                plan_key: 'id:106', decision_id: 106, decided_at_utc: '2026-12-15T21:00:00Z', superseded_by: null, council_halted_at_call: false, recorded_call: { from_council_reply: true, text: null, text_truncated: false }, decided_date: '2026-12-12', age_calendar_days: 18,
                 ticker: '<img src=x onerror=alert(1)>', action: 'BUY', price_condition: 'CONDITIONAL', trigger_op: '>=', needs_close: false,
                 raw_levels: { trigger: 10 }, split_factor: 1.0, adjusted_levels: { trigger: 10 },
                 waiting_buy_outcome: 'NOT_CHECKABLE', quote_mode: 'UNAVAILABLE',
@@ -5560,6 +5560,213 @@ async function main() {
         assert(card.classList.contains('is-empty'), 'empty planner must collapse to 1-line compact state');
         assert((window.document.getElementById('portfolio-entry-planner-summary')?.textContent || '').trim() === '', 'Portfolio cross-link must hide on 0 candidates');
     });
+
+    await window.EntryPlanner.refreshIfStale({ force: true });
+    const eop = (() => {
+        const doc = window.document;
+        const card = doc.getElementById('research-entry-planner-card');
+        const of = (sym) => [...card.querySelectorAll('article.eop-candidate')].find((a) => a.dataset.eopTicker === sym);
+        const fire = (el, type) => el.dispatchEvent(new window.Event(type, { bubbles: true }));
+        return {
+            doc, card, of, fire,
+            payload: () => JSON.parse(JSON.stringify(API['/api/analytics/entry_planner'])),
+            render: (p) => window.EntryPlanner.renderEntryPlanner(p),
+            box: (sym) => of(sym).querySelector('[data-eop-assess-key]'),
+            note: (sym) => of(sym).querySelector('textarea'),
+            chip: (sym) => of(sym).querySelector('[data-eop-view-chip]'),
+            chosen: (sym) => of(sym).querySelector('input[type="radio"]:checked').value,
+            choose: (sym, v) => { const r = of(sym).querySelector(`input[value="${v}"]`); r.checked = true; fire(r, 'change'); },
+            write: (sym, v) => { const n = of(sym).querySelector('textarea'); n.value = v; fire(n, 'input'); },
+            row: (sym, item) => [...of(sym).querySelectorAll('.eop-then-now tbody tr')].map((r) => [...r.children].map((x) => x.textContent)).find((r) => r[0] === item),
+            reset: () => { const b = doc.getElementById('eop-reset-all'); if (b && !b.disabled) b.click(); },
+        };
+    })();
+
+    check('Human assessment: overview, original-vs-now table and six questions use payload facts only', () => {
+        eop.render(eop.payload());
+        assert(eop.card.textContent.includes('Human Opportunity Assessment') && eop.card.textContent.includes('Temporary only — not saved.'), 'section title and temporary notice missing');
+        assert.strictEqual(eop.card.querySelectorAll('.eop-assess').length, 6, 'every planner state needs an assessment panel');
+        for (const a of eop.card.querySelectorAll('article.eop-candidate')) {
+            assert.strictEqual(a.querySelectorAll('.eop-guide > li').length, 6, 'six review questions expected');
+            assert([...a.querySelectorAll('.eop-guide > li > ul')].every((u) => u.children.length >= 1 && u.children.length <= 3), 'one to three facts per question');
+            assert.strictEqual(a.querySelectorAll('input[type="radio"]').length, 5, 'five choices expected');
+        }
+        assert.deepStrictEqual(eop.row('ACME', 'Price'), ['Price', '$124.50', '$131.50 (live) · +5.62% vs call']);
+        assert.deepStrictEqual(eop.row('ACME', 'Entry trigger'), ['Entry trigger', 'At or above $130.00, on a daily close', '+1.15% vs trigger']);
+        assert.deepStrictEqual(eop.row('ACME', 'Stop'), ['Stop', '$118.00', '10.27% below current price · 1.35× ATR']);
+        assert.deepStrictEqual(eop.row('ACME', 'Target'), ['Target', '$154.00', '17.11% above current price']);
+        assert.deepStrictEqual(eop.row('ACME', 'Reward/risk').slice(2), ['1.67× before costs · 1.49× after costs']);
+        assert.deepStrictEqual(eop.row('NVDA', 'Stop'), ['Stop', 'Not stated', 'Cannot be measured: no stop stated']);
+        assert.deepStrictEqual(eop.row('WAITX', 'Target'), ['Target', 'Not stated', 'Cannot be measured: no target stated']);
+        assert.deepStrictEqual(eop.row('STOPD', 'Stop'), ['Stop', '$36.00', 'Price is at or below the stop']);
+        assert(eop.of('NVDA').querySelector('.eop-guide').textContent.includes('The limit is not in play yet'), 'unreached limit must not read as a breached ceiling');
+        assert(eop.of('OLD1').querySelector('.eop-guide').textContent.includes('above the stated ceiling of $22.00'), 'applicable ceiling breach must be stated');
+        assert(eop.of('STOPD').textContent.includes('Superseded: a later Council call on this ticker turned defensive'), 'supersession must show');
+        assert(eop.of('ACME').textContent.includes('That alone does not mean the thesis still holds'), 'no later call must not read as approval');
+        assert(eop.of('ACME').textContent.includes('Vetoes at the time of the call were not recorded'), 'unknown vetoes must not read as new or unchanged');
+        const quote = eop.of('ACME').querySelector('.eop-call-text');
+        assert.strictEqual(quote.textContent, 'BUY above $130 <img src=x onerror=alert(1)>', 'call wording must be escaped and free of rule IDs');
+        assert(!eop.card.querySelector('img') && !/\b(?:ENH|MANDATE)_\d/.test(eop.card.textContent), 'no markup injection or rule IDs');
+        assert(!/BUY NOW|Place Order|Arm /i.test(eop.card.textContent) && !/ on[a-z]+=/i.test(eop.card.querySelector('.eop-assess-head').outerHTML), 'no execution wording or inline handlers');
+        const inline = [...eop.card.querySelectorAll('*')].filter((el) => [...el.attributes].some((at) => at.name.startsWith('on')));
+        assert.strictEqual(inline.length, 0, 'no inline event handlers');
+    });
+
+    check('Human assessment: unusable quotes, unknown split basis and odd identities never look current or assessable', () => {
+        const p = eop.payload();
+        const acme = p.candidates.find((c) => c.ticker === 'ACME');
+        acme.quote_mode = 'UNAVAILABLE'; // the row still carries a price of 131.5
+        const waitx = p.candidates.find((c) => c.ticker === 'WAITX');
+        Object.assign(waitx, { split_factor: null, adjusted_levels: {} });
+        eop.render(p);
+        for (const item of ['Price', 'Entry trigger', 'Stop', 'Target', 'Reward/risk']) assert.strictEqual(eop.row('ACME', item)[2], 'No usable quote', `${item} must hide an unusable quote`);
+        assert(!/quote/.test(eop.row('ACME', 'Reward/risk')[1]), 'the original figure does not depend on a quote today');
+        assert(!eop.of('ACME').textContent.includes('breakeven'), 'break-even comes from the unusable price');
+        const face = eop.of('ACME').querySelector('.eop-metrics-grid').textContent;
+        assert(!/131\.50|%.*ATR|R:R \d|10\.27|17\.11/.test(face) && face.includes('No usable quote'), `the card face must hide an unusable quote: ${face}`);
+        assert.deepStrictEqual(eop.row('WAITX', 'Entry trigger'), ['Entry trigger', 'At or above $50.00 (as stated), on a daily close', 'Not compared (split basis unknown)']);
+
+        const s = eop.payload();
+        s.candidates[0].split_factor = 10;
+        s.candidates[0].recorded_call.text = 'BUY on a liquidity sweep above [balance redacted]';
+        eop.render(s);
+        assert(eop.of('ACME').querySelector('caption').textContent.includes('adjusted for a later share split'), 'split-adjusted levels must be labelled');
+        assert(eop.of('ACME').textContent.includes('hidden, which can include a stated price'), 'hidden amounts must be explained');
+        assert(!eop.of('WAITX').textContent.includes('hidden, which can include'), 'no notice when nothing was hidden');
+
+        const q = eop.payload();
+        q.candidates[1].plan_key = q.candidates[0].plan_key;
+        q.candidates[2].plan_key = null;
+        q.candidates[3].recorded_call.from_council_reply = false;
+        delete q.candidates[4].recorded_call;
+        eop.render(q);
+        for (const sym of ['ACME', 'WAITX', 'NVDA', 'OLD1', 'STOPD']) {
+            assert(!eop.box(sym) && eop.of(sym).textContent.includes('A view cannot be added here'), `${sym} has no certain, genuine identity`);
+        }
+        assert.strictEqual(eop.card.querySelectorAll('[data-eop-assess-key]').length, 1);
+    });
+
+    check('Human assessment: choices, notes, rerender, filter, sort and reset keep each view on its own candidate', () => {
+        eop.render(eop.payload());
+        const before = eop.of('ACME').querySelector('.eop-cand-badges').innerHTML;
+        for (const v of ['ATTRACTIVE', 'MONITOR', 'UNATTRACTIVE', 'INSUFFICIENT', 'NOT_ASSESSED', 'MONITOR']) {
+            eop.choose('ACME', v);
+            assert.strictEqual(eop.chosen('ACME'), v);
+            assert.strictEqual(eop.chip('ACME').hidden, v === 'NOT_ASSESSED');
+        }
+        eop.choose('NVDA', 'UNATTRACTIVE');
+        const nasty = '<img src=x onerror=alert(1)>"\'</textarea><script>window.__pwn=1</script>';
+        eop.write('ACME', nasty);
+        assert.strictEqual(eop.chip('ACME').textContent, 'Your view: Monitor');
+        assert.strictEqual(eop.of('ACME').querySelector('.eop-cand-badges').innerHTML, before, 'a view must not change planner or gate badges');
+
+        eop.of('ACME').querySelector('.eop-assess').open = true;
+        const note = eop.note('ACME');
+        note.focus();
+        note.setSelectionRange(4, 7);
+        eop.render(eop.payload());
+        assert.notStrictEqual(eop.note('ACME'), note, 'the page really was rebuilt');
+        assert.strictEqual(eop.note('ACME').value, nasty);
+        assert(eop.of('ACME').querySelector('.eop-assess').open && !eop.of('NVDA').querySelector('.eop-assess').open, 'open panels survive a rerender');
+        assert.strictEqual(eop.doc.activeElement, eop.note('ACME'), 'typing focus survives a rerender');
+        assert.deepStrictEqual([eop.note('ACME').selectionStart, eop.note('ACME').selectionEnd], [4, 7], 'caret survives a rerender');
+        assert(!eop.card.querySelector('img, script') && !window.__pwn && !eop.card.innerHTML.includes('__pwn'), 'a note must never become markup');
+
+        const order = () => [...eop.card.querySelectorAll('article.eop-candidate')].map((a) => a.dataset.eopState);
+        const initial = order();
+        const sort = (v) => { const s = eop.doc.getElementById('eop-sort'); s.value = v; eop.fire(s, 'change'); };
+        sort('TICKER');
+        assert.notDeepStrictEqual(order(), initial);
+        assert.deepStrictEqual([eop.chosen('ACME'), eop.chosen('NVDA'), eop.chosen('OLD1')], ['MONITOR', 'UNATTRACTIVE', 'NOT_ASSESSED'], 'views follow identity, not position');
+        sort('NEWEST');
+        assert.strictEqual(eop.card.querySelector('article.eop-candidate').dataset.eopKey ?? order()[0], 'DATA_INSUFFICIENT_OR_STALE', 'newest call (id 106) first');
+        for (const v of ['DRIFT', 'RR_NET']) {
+            sort(v);
+            assert.strictEqual(eop.card.querySelector('article.eop-candidate').dataset.eopTicker, 'ACME', `${v}: candidates without a value go last`);
+        }
+        sort('PLANNER');
+        assert.deepStrictEqual(order(), initial);
+        const cells = [...eop.card.querySelectorAll('.eop-compare tbody tr')].map((r) => r.children[1].textContent);
+        assert.deepStrictEqual(cells, ['Monitor', 'Not assessed', 'Unattractive', 'Not assessed', 'Not assessed', 'Not assessed']);
+
+        eop.card.querySelector('[data-eop-filter="TRIGGER_NOT_REACHED"]').click();
+        eop.card.querySelector('[data-eop-clear]').click();
+        assert.strictEqual(eop.note('ACME').value, nasty, 'filtering a candidate away and back keeps its view');
+
+        const moved = eop.payload();
+        moved.candidates[0].decided_at_utc = '2026-12-01T00:00:00Z';
+        eop.render(moved);
+        assert.deepStrictEqual([eop.chosen('ACME'), eop.note('ACME').value], ['NOT_ASSESSED', ''], 'a view must not attach to a different call that reuses the key');
+        eop.render(eop.payload());
+
+        eop.box('ACME').querySelector('[data-eop-reset-one]').click();
+        assert.deepStrictEqual([eop.chosen('ACME'), eop.note('ACME').value, eop.chip('ACME').hidden, eop.chosen('NVDA')], ['NOT_ASSESSED', '', true, 'UNATTRACTIVE'], 'reset clears one candidate only');
+        eop.doc.getElementById('eop-reset-all').click();
+        assert.strictEqual(eop.chosen('NVDA'), 'NOT_ASSESSED');
+        assert(eop.doc.getElementById('eop-reset-all').disabled, 'nothing left to reset');
+    });
+
+    check('Human assessment: typing in an input method is never interrupted by a rebuild', () => {
+        eop.render(eop.payload());
+        const note = eop.note('ACME');
+        note.focus();
+        eop.fire(note, 'compositionstart');
+        eop.render(eop.payload());
+        assert.strictEqual(eop.note('ACME'), note, 'the page must wait while a character is being composed');
+        note.value = '日本'; // no input event yet: some browsers send it only after compositionend
+        eop.fire(note, 'compositionend');
+        assert.notStrictEqual(eop.note('ACME'), note, 'the waiting rebuild must then run');
+        assert.strictEqual(eop.note('ACME').value, '日本', 'the composed text must survive that rebuild');
+        eop.reset();
+    });
+
+    const SECRET_NOTE = 'zq-private-note-7731';
+    const leaks = [];
+    const storageProto = window.Storage.prototype;
+    const origSetItem = storageProto.setItem;
+    const origLeakFetch = window.fetch;
+    const origConsole = {};
+    const cookieBefore = window.document.cookie;
+    storageProto.setItem = function (k, v) { leaks.push(`storage ${k}=${v}`); return origSetItem.call(this, k, v); };
+    window.fetch = (url, init) => { leaks.push(`fetch ${(init && init.method) || 'GET'} ${url} ${(init && init.body) || ''}`); return origLeakFetch(url, init); };
+    window.navigator.sendBeacon = (url, body) => { leaks.push(`beacon ${url} ${body}`); return true; };
+    for (const m of ['log', 'info', 'warn', 'error', 'debug']) {
+        origConsole[m] = window.console[m];
+        window.console[m] = (...a) => { leaks.push(`console ${a.join(' ')}`); };
+    }
+    try {
+        eop.render(eop.payload());
+        eop.choose('ACME', 'ATTRACTIVE');
+        eop.write('ACME', SECRET_NOTE);
+        const quiet = leaks.length;
+        await new Promise((r) => setTimeout(r, 30));
+        check('Human assessment: choosing and typing touches no storage, network, console, cookie or exported state', () => {
+            assert.deepStrictEqual(leaks.slice(0, quiet), [], 'assessing must not trigger any request, storage write or log');
+            assert.strictEqual(window.document.cookie, cookieBefore);
+            assert(!JSON.stringify(window.EntryPlanner.getState()).includes(SECRET_NOTE) && !/ATTRACTIVE/.test(JSON.stringify(window.EntryPlanner.getState())), 'getState must not export views');
+            assert(!window.location.href.includes(SECRET_NOTE) && !JSON.stringify(window.history.state || {}).includes(SECRET_NOTE));
+            assert(!window.document.documentElement.outerHTML.includes(SECRET_NOTE), 'a note must not enter markup or attributes');
+        });
+        await window.EntryPlanner.refreshIfStale({ force: true });
+        check('Human assessment: a refetch sends nothing about the view, and leaving the page discards it', () => {
+            const sent = leaks.filter((x) => x.startsWith('fetch') && x.includes('entry_planner'));
+            assert.deepStrictEqual(sent.map((x) => x.trim()), ['fetch GET /api/analytics/entry_planner?limit=25']);
+            assert(!leaks.some((x) => x.includes(SECRET_NOTE) || x.includes('ATTRACTIVE')), 'view data leaked');
+            assert.strictEqual(eop.note('ACME').value, SECRET_NOTE, 'the view survives an in-page refetch');
+            for (const el of eop.card.querySelectorAll('.eop-assess input, .eop-assess textarea, #eop-sort')) assert.strictEqual(el.getAttribute('autocomplete'), 'off', 'browser form restore must be off');
+            assert.strictEqual(eop.note('ACME').getAttribute('spellcheck'), 'false', 'online spellcheck must be off');
+            window.dispatchEvent(new window.Event('pagehide'));
+            assert.deepStrictEqual([eop.chosen('ACME'), eop.note('ACME').value], ['NOT_ASSESSED', ''], 'a page kept for Back must hold no view');
+            eop.render(eop.payload());
+            assert.strictEqual(eop.note('ACME').value, '');
+        });
+    } finally {
+        storageProto.setItem = origSetItem;
+        window.fetch = origLeakFetch;
+        delete window.navigator.sendBeacon;
+        Object.assign(window.console, origConsole);
+        eop.reset();
+    }
 
     const origEopFetch = window.fetch;
     window.fetch = async (url) => {

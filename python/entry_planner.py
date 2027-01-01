@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 
 try:
     from analytics_engine import _classify_watchlist_setup, _is_ticker_valid_and_fresh, _thaw
+    from audit_logger import redact_secrets
     from broker_fees import (
         CURRENCY_FEE,
         EUR_OMXH_ROUND_TRIP_PCT,
@@ -55,6 +56,7 @@ try:
         unscored_record_class,
         waiting_buy_reason,
     )
+    from lesson_memory import redact_balances
     from portfolio_risk import MARKET_TICKER, daily_closes
     from sec_edgar import DILUTION_FORMS, FILINGS_TTL_SEC, _is_within_72h
     from size_limits import LOOKBACK_SESSIONS, _limit as compute_merton_limit
@@ -67,6 +69,7 @@ try:
     from waiting_buy_evaluator import MAX_ROWS as WB_MAX_ROWS, WATCH_SESSIONS, evaluate_waiting_buys
 except ImportError:
     from python.analytics_engine import _classify_watchlist_setup, _is_ticker_valid_and_fresh, _thaw
+    from python.audit_logger import redact_secrets
     from python.broker_fees import (
         CURRENCY_FEE,
         EUR_OMXH_ROUND_TRIP_PCT,
@@ -91,6 +94,7 @@ except ImportError:
         unscored_record_class,
         waiting_buy_reason,
     )
+    from python.lesson_memory import redact_balances
     from python.portfolio_risk import MARKET_TICKER, daily_closes
     from python.sec_edgar import DILUTION_FORMS, FILINGS_TTL_SEC, _is_within_72h
     from python.size_limits import LOOKBACK_SESSIONS, _limit as compute_merton_limit
@@ -125,6 +129,9 @@ _ONE = Decimal("1")
 _ENH_119_ATR_MULT = Decimal("1.5")
 _MAX_LIMIT = 100
 _DEFAULT_LIMIT = 25
+_COUNCIL_REPLY_SOURCE = "chat_recommendation"
+_MAX_CALL_TEXT_CHARS = 500
+_MAX_CALL_TEXT_SCAN = 2000  # bounds the redaction patterns on very long stored text
 
 
 def _dec(val: Any) -> Optional[Decimal]:
@@ -549,7 +556,8 @@ def _build_plain_summary(
     levels_comparable: bool = True,
 ) -> str:
     parts: List[str] = []
-    if spot is None or quote_mode == "UNAVAILABLE":
+    no_quote = spot is None or quote_mode == "UNAVAILABLE"
+    if no_quote:
         parts.append(f"Live quote unavailable for {ticker} — cannot check current drift or stop distance.")
     else:
         px_lbl = "Last close" if quote_mode == "MARKET_CLOSED_REFERENCE" else "Spot"
@@ -574,7 +582,9 @@ def _build_plain_summary(
     elif state == "TRIGGER_CONFIRMED":
         parts.append("Price condition confirmed (not an order or fill; live re-verification still required).")
 
-    if adj_levels.get("stop") is not None and rr.get("risk_pct") is not None:
+    if adj_levels.get("stop") is not None and no_quote:
+        parts.append(f"Stop ${adj_levels['stop']:.2f}.")
+    elif adj_levels.get("stop") is not None and rr.get("risk_pct") is not None:
         if rr["risk_pct"] > 0:
             parts.append(f"Stop ${adj_levels['stop']:.2f} (−{abs(rr['risk_pct'])}%).")
         else:
@@ -584,7 +594,7 @@ def _build_plain_summary(
 
     if rr.get("rr_status") == "NO_TARGET_STATED":
         parts.append("No target stated (upside and R:R not calculated).")
-    elif rr.get("rr_curr") is not None:
+    elif rr.get("rr_curr") is not None and not no_quote:
         net_txt = f", net {rr['rr_net']}x" if rr.get("rr_net") is not None else ""
         parts.append(f"R:R to T1 {rr['rr_curr']}x{net_txt}.")
 
@@ -722,6 +732,23 @@ def _unchecked_gates(
     unknown = new_buy_limits.get("unknown_inputs")
     if not isinstance(unknown, (list, tuple)) or "rates_credit_stress" in unknown:
         out.append({"rule_id": "A-3", "missing_inputs": ["rates and credit data"]})
+    return out
+
+
+def _recorded_call(raw_entry: Optional[Mapping[str, Any]], wb_row: Mapping[str, Any], votes: Mapping[str, Any]) -> Dict[str, Any]:
+    """Provenance and wording of the stored call, for the Owner to read. Never parsed for trading terms here.
+
+    The wording is given only when the decision id matches exactly, so one call can never show another's text.
+    """
+    out = {"from_council_reply": votes.get("source") == _COUNCIL_REPLY_SOURCE, "text": None, "text_truncated": False}
+    row_id = wb_row.get("id")
+    if raw_entry is None or row_id is None or str(raw_entry.get("id")) != str(row_id):
+        return out
+    stored = str(raw_entry.get("transcript_text") or "")
+    text = redact_balances(str(redact_secrets(stored[:_MAX_CALL_TEXT_SCAN]))).strip()
+    if text:
+        out["text"] = text[:_MAX_CALL_TEXT_CHARS]
+        out["text_truncated"] = bool(votes.get("text_truncated")) or len(text) > _MAX_CALL_TEXT_CHARS or len(stored) > _MAX_CALL_TEXT_SCAN
     return out
 
 
@@ -1196,6 +1223,10 @@ def evaluate_entry_opportunities(
             "live_quote": quote_obj,
             "planner_state": state,
             "reason_codes": reason_codes,
+            # Reported whatever the state: reason_codes drop these once a stronger state applies.
+            "superseded_by": "DEFENSIVE_CALL" if superseded_neg else ("NEWER_BUY" if superseded_buy else None),
+            "council_halted_at_call": bool(votes.get("council_halted")),
+            "recorded_call": _recorded_call(raw_entry, wb_row, votes),
             "advisory_warnings": advisory_warnings,
             "gate_overlay": gate_overlay,
             "drift": drift,
