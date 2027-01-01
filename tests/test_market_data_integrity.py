@@ -20,7 +20,7 @@ import sys
 import math
 import json
 import unittest
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 import pandas as pd
@@ -719,6 +719,18 @@ class TestMarketDataIntegrity(unittest.TestCase):
             )
             self.assertEqual(val, "VALID")
             self.assertEqual(fresh, "HISTORICAL")
+
+    # -------------------------------------------------------------------------
+    # Test 19b: New Year's Day on a Saturday is not observed on the Friday before
+    # -------------------------------------------------------------------------
+    def test_19b_new_years_day_observance(self):
+        for day, closed in (
+            (date(2021, 12, 31), False), (date(2027, 12, 31), False),  # New Year's Day on a Saturday
+            (date(2023, 1, 2), True),  # on a Sunday: observed on Monday
+            (date(2027, 1, 1), True), (date(2027, 12, 24), True), (date(2027, 7, 5), True),
+        ):
+            self.assertEqual(is_market_holiday(day), closed, day)
+        self.assertEqual(get_market_status(datetime(2027, 12, 31, 11, 0, tzinfo=self.ny_tz)), "OPEN")
 
     # -------------------------------------------------------------------------
     # Test 20: Materially truncated history (>20 rows, e.g. 50 vs 250) rejected

@@ -5,7 +5,7 @@ Provides:
 1. Cash-flow-adjusted daily P&L (USD & EUR), Time-Weighted Return (TWR %),
    per-ticker daily attribution, and SPY benchmark comparison.
 2. Hybrid persistence:
-   - Automated post-close EOD snapshots at 16:30 America/New_York (Mon-Fri,
+   - Automated post-close EOD snapshots at 16:30 America/New_York (trading days,
      with startup catch-up and manual refresh).
    - Historical backfill walking backwards from current holdings + trade_journal
      + external cash flows + historical daily closes + EURUSD=X closes.
@@ -85,14 +85,25 @@ def _utc_now_iso() -> str:
     return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _is_trading_day(day: _dt.date) -> bool:
+    """Whether the US market has a session on `day`: not a weekend or an exchange holiday."""
+    if day.weekday() >= 5:
+        return False
+    try:
+        from fetch_stocks import is_market_holiday
+    except ImportError:
+        from python.fetch_stocks import is_market_holiday
+    return not is_market_holiday(day)
+
+
 def last_completed_session(now: Optional[_dt.datetime] = None) -> _dt.date:
-    """Latest Mon-Fri NY trading date whose 16:30 America/New_York post-close settlement window has passed."""
+    """Latest NY trading date (no weekends or exchange holidays) whose 16:30 America/New_York post-close settlement window has passed."""
     eff_now = (now or _dt.datetime.now(NY_TZ)).astimezone(NY_TZ)
-    if eff_now.weekday() < 5 and (eff_now.hour, eff_now.minute) >= (SNAPSHOT_HOUR_ET, SNAPSHOT_MINUTE_ET):
+    if (eff_now.hour, eff_now.minute) >= (SNAPSHOT_HOUR_ET, SNAPSHOT_MINUTE_ET):
         day = eff_now.date()
     else:
         day = eff_now.date() - _dt.timedelta(days=1)
-    while day.weekday() >= 5:
+    while not _is_trading_day(day):
         day -= _dt.timedelta(days=1)
     return day
 
@@ -1003,13 +1014,13 @@ def build_portfolio_performance_report(
     cash_flows = persistence_service.list_cash_flows(limit=500)
     trades = persistence_service.list_trades(limit=500)
 
-    # Optionally synthesize ephemeral live "Today" point if today is a weekday newer than latest snapshot
+    # Optionally synthesize ephemeral live "Today" point if today is a trading day newer than latest snapshot
     live_point: Optional[Dict[str, Any]] = None
     today_ny = eff_now.date()
     today_str = today_ny.isoformat()
     latest_stored_date = str(all_snaps[-1]["session_date"]) if all_snaps else ""
 
-    if include_live and today_ny.weekday() < 5 and today_str > latest_stored_date and live_quotes:
+    if include_live and today_str > latest_stored_date and live_quotes and _is_trading_day(today_ny):
         fx_val = live_fx
         if fx_val is None:
             q = _get_live_eurusd()
@@ -1230,7 +1241,7 @@ def run_scheduled_eod_capture(
     live_fx_provider: Optional[Callable[[], Optional[Decimal]]] = None,
 ) -> Dict[str, Any]:
     """
-    Idempotent post-close capture for `last_completed_session(now)` (16:30 ET Mon-Fri),
+    Idempotent post-close capture for `last_completed_session(now)` (16:30 ET on trading days),
     plus automatic initial/gap backfill if prior trading sessions are missing.
     """
     global _last_failure_monotonic
@@ -1244,7 +1255,8 @@ def run_scheduled_eod_capture(
     try:
         existing = persistence_service.list_daily_snapshots(limit=5)
         latest = existing[-1] if existing else None
-        if latest is not None and str(latest["session_date"]) == target_str and latest.get("source") == "EOD_SNAPSHOT":
+        # Any recent row, not only the newest: a row saved under a later holiday date must not cause re-captures.
+        if any(str(s["session_date"]) == target_str and s.get("source") == "EOD_SNAPSHOT" for s in existing):
             return {"status": "ready", "skipped": True, "already_captured": True, "session_date": target_str}
 
         # Backfill missing history first if no snapshots exist or there's a multi-day gap
@@ -1294,7 +1306,7 @@ def start_eod_scheduler(
     startup_delay_sec: float = STARTUP_DELAY_SECONDS,
     check_interval_sec: float = CHECK_INTERVAL_SECONDS,
 ) -> Optional[threading.Thread]:
-    """Starts the 16:30 ET Mon-Fri background EOD portfolio snapshot scheduler (daemon thread)."""
+    """Starts the 16:30 ET trading-day background EOD portfolio snapshot scheduler (daemon thread)."""
     if not is_auto_enabled():
         if log:
             log("[Portfolio Perf] Auto EOD snapshot scheduler disabled (PORTFOLIO_SNAPSHOT_AUTO=0).")
@@ -1325,5 +1337,5 @@ def start_eod_scheduler(
     thread = threading.Thread(target=_loop, name="portfolio-eod-scheduler", daemon=True)
     thread.start()
     if log:
-        log("[Portfolio Perf] Post-close EOD snapshot scheduler active (16:30 ET Mon-Fri, with startup catch-up).")
+        log("[Portfolio Perf] Post-close EOD snapshot scheduler active (16:30 ET on trading days, with startup catch-up).")
     return thread

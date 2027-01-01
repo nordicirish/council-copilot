@@ -20,6 +20,7 @@ from pandas.tseries.holiday import (
     AbstractHolidayCalendar,
     Holiday,
     nearest_workday,
+    sunday_to_monday,
     USMartinLutherKingJr,
     USPresidentsDay,
     USMemorialDay,
@@ -1893,7 +1894,8 @@ def safe_yf_get(url, timeout=3):
 class USTradingCalendar(AbstractHolidayCalendar):
     """Canonical US Equity Market (NYSE/NASDAQ) Holiday Schedule using pandas components."""
     rules = [
-        Holiday("New Years Day", month=1, day=1, observance=nearest_workday),
+        # A Saturday New Year's Day is not observed: the exchange trades on Friday 31 December.
+        Holiday("New Years Day", month=1, day=1, observance=sunday_to_monday),
         USMartinLutherKingJr,
         USPresidentsDay,
         GoodFriday,

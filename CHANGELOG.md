@@ -8,6 +8,11 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: portfolio daily gains no longer count market holidays as trading days (`python/portfolio_performance.py`, `python/fetch_stocks.py`)
+- On an exchange holiday the 16:30 New York snapshot was saved under the holiday's date, and the gains chart showed a live "today" point. The snapshot now uses the last real session, and the chart adds no live point on a holiday.
+- The scheduler no longer re-saves a session it already has when a later holiday-dated record exists. Existing records are not removed.
+- The holiday calendar no longer marks Friday 31 December as a holiday when New Year's Day falls on a Saturday (next: 2027), because the exchange trades that day.
+
 ### Feature: the Council now sees how old the SPY gamma reading is (`python/spy_gamma.py`, `python/analytics_engine.py`, `python/fetch_stocks.py`, `python/agent_framework.py`, `python/tools.py`, `python/web_server.py`)
 - New `spy_gamma_reading` in the Council's data: `CURRENT`, `OLD`, `UNKNOWN_AGE`, `NOT_USED` (SPY has no usable price quote, so the veto ignored its gamma) or `MISSING`, when the SPY option data was fetched, its age and limit in minutes, and a short note when it is not current. It is in `precomputed_analytics.regime` (web chat, command line and `refresh_analytics`), the Regime, GEX and Rule Enforcer engine replies (beside the verdict, which is unchanged), the live context attached for Council subagents, and `get_market_data`.
 - The fetch time is published on the SPY row together with its posture (`gex_fetched_at_utc`).

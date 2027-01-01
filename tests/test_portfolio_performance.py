@@ -353,6 +353,62 @@ class TestPortfolioPerformanceEngine(unittest.TestCase):
         self.assertEqual(pp._parse_iso_to_ny_date("2026-11-11"), date(2026, 11, 11))
         self.assertEqual(pp._parse_iso_to_ny_date("2026-11-11T15:00:00Z"), date(2026, 11, 11))
 
+    def test_last_completed_session_skips_exchange_holidays(self):
+        for now, expected in (
+            (datetime(2027, 1, 1, 17, 0, tzinfo=NY_TZ), date(2026, 12, 31)),  # New Year's Day, after 16:30
+            (datetime(2027, 1, 4, 9, 0, tzinfo=NY_TZ), date(2026, 12, 31)),  # Monday morning after it
+            (datetime(2027, 1, 4, 16, 30, tzinfo=NY_TZ), date(2027, 1, 4)),
+            (datetime(2026, 12, 28, 9, 0, tzinfo=NY_TZ), date(2026, 12, 24)),  # Christmas plus a weekend
+            (datetime(2026, 11, 26, 20, 0, tzinfo=NY_TZ), date(2026, 11, 25)),  # Thanksgiving
+        ):
+            with self.subTest(now=now):
+                self.assertEqual(pp.last_completed_session(now), expected)
+
+    def test_holiday_saves_no_snapshot_and_shows_no_live_day(self):
+        closes = {date(2026, 12, 30): Decimal("118.00"), date(2026, 12, 31): Decimal("120.00")}
+        fx = {d: Decimal("1.100000") for d in closes}
+
+        def scheduler_check():
+            return pp.run_scheduled_eod_capture(
+                self.service,
+                now=datetime(2027, 1, 1, 17, 0, tzinfo=NY_TZ),
+                history_provider=lambda _sym: closes,
+                fx_history_provider=lambda: fx,
+                live_quote_provider=lambda _sym: Decimal("120.00"),
+                live_fx_provider=lambda: Decimal("1.100000"),
+            )
+
+        self.assertEqual(scheduler_check()["status"], "success")
+        self.assertTrue(scheduler_check()["already_captured"])
+        rows = self.service.list_daily_snapshots(limit=50)
+        self.assertEqual(str(rows[-1]["session_date"]), "2026-12-31")
+
+        def live_days(now):
+            report = pp.build_portfolio_performance_report(
+                self.service, range_key="1M", include_live=True,
+                live_quotes={"NVDA": Decimal("125.0000")}, live_spy_price=Decimal("520.0000"),
+                live_fx=Decimal("1.100000"), now=now,
+            )
+            return [d["session_date"] for d in report["days"] if d["source"] == "LIVE_TODAY"]
+
+        self.assertEqual(live_days(datetime(2027, 1, 1, 12, 0, tzinfo=NY_TZ)), [])
+        self.assertEqual(live_days(datetime(2027, 1, 4, 12, 0, tzinfo=NY_TZ)), ["2027-01-04"])
+
+    def test_stray_holiday_row_does_not_cause_recaptures(self):
+        closes = {date(2026, 12, 31): Decimal("120.00"), date(2027, 1, 1): Decimal("120.00")}
+        providers = dict(
+            history_provider=lambda _sym: closes,
+            fx_history_provider=lambda: {d: Decimal("1.100000") for d in closes},
+            live_fx_provider=lambda: Decimal("1.100000"),
+        )
+        now = datetime(2027, 1, 1, 17, 0, tzinfo=NY_TZ)
+        for day in sorted(closes):  # the second row is what the code before the holiday fix saved
+            self.assertEqual(pp.capture_eod_snapshot(self.service, session_date=day, now=now, **providers)["status"], "success")
+        before = self.service.list_daily_snapshots(limit=50)
+        self.assertEqual(str(before[-1]["session_date"]), "2027-01-01")
+        self.assertTrue(pp.run_scheduled_eod_capture(self.service, now=now, **providers)["already_captured"])
+        self.assertEqual(self.service.list_daily_snapshots(limit=50), before)
+
     def test_cash_flow_validation_and_delete(self):
         created = self.service.record_cash_flow(
             {"flow_type": "WITHDRAWAL", "amount_eur": "250.00", "session_date": "2026-11-10", "eurusd_rate": "1.10"},
