@@ -8,6 +8,10 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: Entry Opportunity Planner shows when the volatility veto was not checked (`python/entry_planner.py`, `static/entry_planner.js`, `static/index.html`)
+- When VIX or VVIX is missing, the planner says "Volatility veto not checked" instead of "✓ No global buy veto" or "✓ Rules clear". The notice also appears beside other active vetoes and caps, and in the one-line empty state.
+- New `context.volatility_check` (`CHECKED` / `NOT_CHECKED` plus `missing_inputs`) and `gate_overlay.unchecked_gates`. Display only: veto rules, thresholds, gate statuses and planner states are unchanged (`entry_planner.js?v=1.02`).
+
 ### Fix: Entry Opportunity Planner corrections (Phase 4.3) (`python/entry_planner.py`, `python/web_server.py`, `static/entry_planner.js`, `static/index.html`)
 - "Above stated max" and the "Above max" chip appear only when the maximum applies. The backend decides this once in the new `drift.cap_applies`, which the page only reads. LIMIT and pullback buys that never reached their price no longer show the warning, and an expired one no longer lists `PRICE_CAP_EXCEEDED` (still stale). A missing cap or quote gives `cap_breached: null` instead of `false`.
 - Price history now comes only from the in-memory cache. A miss is reported as missing data and never fetched from Yahoo Finance, and SPY is read only when there are waiting buys. New `context.benchmark_history_status` (`AVAILABLE` / `UNAVAILABLE` / `NOT_REQUIRED`).

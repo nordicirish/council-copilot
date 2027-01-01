@@ -80,6 +80,7 @@ const API = {
         context: {
             regime: 'BULL_QUIET',
             vix: 15.2,
+            volatility_check: { status: 'CHECKED', missing_inputs: [] },
             global_vetoes: [],
             blocking_veto_count: 0,
             new_buy_limits: { size_cap: 1.0, binding_rule: null, blocked_setups: [] },
@@ -119,7 +120,7 @@ const API = {
                 live_quote: { price: 131.5, price_validity: 'VALID', freshness: 'CURRENT', observation_time: '2026-12-30T15:30:00Z', price_source: 'BATCH_QUOTE' },
                 planner_state: 'TRIGGER_CONFIRMED', reason_codes: ['PRICE_REACHED'],
                 advisory_warnings: ['STOP_LEVEL_CROSSED_BEFORE_REACH'],
-                gate_overlay: { status: 'CLEAR', active_gates: [], size_cap: 1.0, sec_dilution_status: 'CLEAR', implied_spread_status: 'UNAVAILABLE', exemption_check_required: false },
+                gate_overlay: { status: 'CLEAR', active_gates: [], unchecked_gates: [], size_cap: 1.0, sec_dilution_status: 'CLEAR', implied_spread_status: 'UNAVAILABLE', exemption_check_required: false },
                 drift: { vs_call: { delta_pct: 5.62 }, vs_trigger: { anchor: 130, delta_usd: 1.5, delta_pct: 1.15 }, vs_reached: { delta_pct: 0.38 }, cap_breached: false },
                 risk_reward: { risk_usd: 13.5, risk_pct: 10.27, stop_atr_mult: 1.35, reward_usd: 22.5, reward_pct: 17.11, rr_curr: 1.67, rr_net: 1.49, rr_orig: 2.0, rr_delta: -0.33, rr_status: 'OK', friction_round_trip_pct: 1.13, breakeven_price_usd: 132.99 },
                 regime_diff: { decision_regime: 'BULL_QUIET', current_regime: 'BULL_QUIET', decision_vix: 15.0, current_vix: 15.2 },
@@ -5505,6 +5506,38 @@ async function main() {
         assert.strictEqual(card.querySelectorAll('article.eop-candidate').length, 1, 'filter should show 1 unreached candidate');
         window.document.querySelector('[data-eop-clear]').click();
         assert.strictEqual(card.querySelectorAll('article.eop-candidate').length, 6, 'Clear filters should restore all 6 candidates');
+
+        // A volatility veto that could not run must never read as clear
+        const barText = () => card.querySelector('.eop-context-bar').textContent;
+        const badgeText = () => cardOf('ACME').querySelector('.eop-gate-badge').textContent;
+        assert(barText().includes('No global buy veto') && !barText().includes('not checked') && badgeText().includes('Rules clear'), 'a completed check must still read as clear');
+        const volPayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));
+        volPayload.context.vix = null;
+        const acme = volPayload.candidates.find((c) => c.ticker === 'ACME');
+        for (const known of [true, false]) {
+            if (known) {
+                volPayload.context.volatility_check = { status: 'NOT_CHECKED', missing_inputs: ['VIX'] };
+                acme.gate_overlay.unchecked_gates = ['ENH_72'];
+            } else {
+                delete volPayload.context.volatility_check;
+                delete acme.gate_overlay.unchecked_gates;
+            }
+            window.EntryPlanner.renderEntryPlanner(volPayload);
+            assert(!barText().includes('No global buy veto') && barText().includes('Volatility veto not checked') && barText().includes('(VIX unavailable)'), 'missing VIX must not show an all-clear');
+            assert(badgeText().includes('Volatility not checked') && cardOf('ACME').textContent.includes('Volatility / VIX gate: not checked'), 'card must say the volatility gate was not checked');
+        }
+        volPayload.context.vix = 15.2;
+        volPayload.context.volatility_check = { status: 'NOT_CHECKED', missing_inputs: ['VVIX'] };
+        volPayload.context.new_buy_limits.size_cap = 0.5;
+        window.EntryPlanner.renderEntryPlanner(volPayload);
+        assert(barText().includes('(VIX 15.2)') && barText().includes('not checked (VVIX unavailable)') && barText().includes('New buys capped at 50%'), 'a missing VVIX must be named, beside an active cap');
+        volPayload.context.blocking_veto_count = 1;
+        window.EntryPlanner.renderEntryPlanner(volPayload);
+        assert(barText().includes('1 hard buy veto active') && barText().includes('Volatility veto not checked'), 'another veto must not hide the unchecked one');
+        volPayload.summary.total_candidates = 0;
+        volPayload.candidates = [];
+        window.EntryPlanner.renderEntryPlanner(volPayload);
+        assert(card.textContent.includes('Volatility veto not checked'), 'the empty line must mention the unchecked veto');
 
         // Market-closed reference banner
         const closedPayload = JSON.parse(JSON.stringify(API['/api/analytics/entry_planner']));

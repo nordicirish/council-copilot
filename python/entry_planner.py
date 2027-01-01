@@ -594,6 +594,8 @@ def _build_plain_summary(
     elif g_status == "CAPPED" and gate_overlay.get("size_cap") is not None:
         cap_pct = int(round(float(gate_overlay["size_cap"]) * 100))
         parts.append(f"New buys capped at {cap_pct}%.")
+    if "ENH_72" in (gate_overlay.get("unchecked_gates") or ()):
+        parts.append("Volatility veto not checked: VIX or VVIX data unavailable.")
 
     if portfolio_ctx.get("weight_pct") is not None:
         parts.append(f"Held {portfolio_ctx['weight_pct']}% weight.")
@@ -690,6 +692,14 @@ def _build_regime_diff(
     }
 
 
+def _volatility_check(regime_obj: Mapping[str, Any], active_veto_ids: Set[str]) -> Dict[str, Any]:
+    """Whether the VIX/VVIX buy veto (ENH_72) could be evaluated. Reports only; never changes a gate."""
+    missing = [name for name in ("VIX", "VVIX") if _pos_dec(regime_obj.get(name.lower())) is None]
+    # One reading above its threshold is enough to fire the veto, so a fired veto is a complete answer.
+    incomplete = bool(missing) and "ENH_72" not in active_veto_ids
+    return {"status": "NOT_CHECKED" if incomplete else "CHECKED", "missing_inputs": missing}
+
+
 def _find_raw_entry_for_wb_row(
     wb_row: Mapping[str, Any],
     candidates_by_id: Mapping[str, Mapping[str, Any]],
@@ -742,6 +752,9 @@ def evaluate_entry_opportunities(
     global_vetoes = [v for v in (bundle.get("global_vetoes") or ()) if isinstance(v, Mapping)]
     blocking_global_vetoes = [v for v in global_vetoes if _is_blocking_veto(v)]
     blocking_global_ids = {str(v.get("rule_id") or "GLOBAL_VETO").strip().upper() for v in blocking_global_vetoes}
+
+    volatility_check = _volatility_check(regime_obj, blocking_global_ids)
+    unchecked_gates = ["ENH_72"] if volatility_check["status"] == "NOT_CHECKED" else []
 
     new_buy_limits = bundle.get("new_buy_limits") if isinstance(bundle.get("new_buy_limits"), Mapping) else {}
     global_size_cap = _pos_dec(new_buy_limits.get("size_cap"))
@@ -1093,6 +1106,7 @@ def evaluate_entry_opportunities(
         gate_overlay = {
             "status": gate_status,
             "active_gates": active_gates,
+            "unchecked_gates": list(unchecked_gates),
             "size_cap": _q2(global_size_cap),
             "binding_rule": binding_rule,
             "setup_classification": setup_name,
@@ -1203,6 +1217,7 @@ def evaluate_entry_opportunities(
         "context": {
             "regime": live_regime,
             "vix": _q2(live_vix),
+            "volatility_check": volatility_check,
             "global_vetoes": [
                 {"rule_id": v.get("rule_id"), "action": v.get("action"), "reason": v.get("reason")}
                 for v in global_vetoes

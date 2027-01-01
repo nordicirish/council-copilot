@@ -130,11 +130,12 @@ def _live_row(ticker="ACME", price=131.5, validity="VALID", freshness="CURRENT",
     return row
 
 
-def _analytics(regime="BULL_QUIET", vix=15.0, global_vetoes=None, size_cap=1.0, blocked_setups=None, hours_away=72.0):
+def _analytics(regime="BULL_QUIET", vix=15.0, vvix=90.0, global_vetoes=None, size_cap=1.0, blocked_setups=None, hours_away=72.0):
     return {
         "regime": {
             "volatility_state": regime,
             "vix": vix,
+            "vvix": vvix,
             "strategy_permissibility": {
                 "Momentum_Breakouts": True,
                 "Episodic_Pivots": True,
@@ -422,6 +423,50 @@ class TestStateMachineAndGates(unittest.TestCase):
             err = client.get("/api/analytics/entry_planner")
         self.assertEqual(err.status_code, 503)
         self.assertNotIn("secret db detail", err.text)
+
+
+class TestVolatilityCheck(unittest.TestCase):
+    """A veto that could not be evaluated must be reported, never read as clear."""
+
+    ROW = {"trigger": "130", "stop": "118", "target": "154"}
+    SENTENCE = "Volatility veto not checked"
+
+    def _one(self, **kw):
+        out = _run(_call_row(self.ROW), analytics=_analytics(**kw))
+        return out["context"]["volatility_check"], out["candidates"][0]
+
+    def test_complete_readings_are_checked(self):
+        check, cand = self._one()
+        self.assertEqual(check, {"status": "CHECKED", "missing_inputs": []})
+        self.assertEqual(cand["gate_overlay"]["unchecked_gates"], [])
+        self.assertNotIn(self.SENTENCE, cand["plain_summary"])
+
+    def test_missing_readings_are_reported_without_changing_gate_or_state(self):
+        _, base = self._one()
+        for kw, missing in (({"vix": None}, ["VIX"]), ({"vvix": None}, ["VVIX"]), ({"vix": None, "vvix": None}, ["VIX", "VVIX"])):
+            with self.subTest(missing=missing):
+                check, cand = self._one(**kw)
+                self.assertEqual(check, {"status": "NOT_CHECKED", "missing_inputs": missing})
+                self.assertEqual(cand["gate_overlay"]["unchecked_gates"], ["ENH_72"])
+                self.assertIn(self.SENTENCE, cand["plain_summary"])
+                self.assertEqual(cand["planner_state"], base["planner_state"])
+                self.assertEqual({k: v for k, v in cand["gate_overlay"].items() if k != "unchecked_gates"},
+                                 {k: v for k, v in base["gate_overlay"].items() if k != "unchecked_gates"})
+
+    def test_fired_veto_is_a_complete_answer_but_another_veto_is_not(self):
+        veto = {"rule_id": "ENH_72", "action": "VETO_NEW_RISK", "reason": "VVIX high"}
+        check, cand = self._one(vix=None, global_vetoes=[veto])
+        self.assertEqual(check, {"status": "CHECKED", "missing_inputs": ["VIX"]})
+        self.assertEqual(cand["gate_overlay"]["unchecked_gates"], [])
+        other = {"rule_id": "MANDATE_48", "action": "FREEZE_NEW_CAPITAL", "reason": "short gamma"}
+        check, cand = self._one(vix=None, global_vetoes=[other])
+        self.assertEqual(check["status"], "NOT_CHECKED")
+        self.assertEqual(cand["gate_overlay"]["status"], "BLOCKED_BY_GATE")
+        self.assertIn(self.SENTENCE, cand["plain_summary"])
+
+    def test_missing_regime_data_is_not_checked(self):
+        out = _run([], analytics={})
+        self.assertEqual(out["context"]["volatility_check"], {"status": "NOT_CHECKED", "missing_inputs": ["VIX", "VVIX"]})
 
 
 class TestCapApplies(unittest.TestCase):
