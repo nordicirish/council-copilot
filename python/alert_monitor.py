@@ -94,7 +94,7 @@ VALID_TARGET_REFS: Set[str] = {"vwap", "hod", "fib_next", "fib_cap", "gamma_flip
 VALID_SEVERITIES: Set[str] = {"critical", "warning", "info"}
 VALID_SOURCES: Set[str] = {"manual", "council", "sentinel", "news_monitor"}
 # Sources allowed to inject non-rule events through record_external_event().
-EXTERNAL_EVENT_SOURCES: Set[str] = {"news_monitor", "chart_terminal", "target_tuner", "sector_rotation"}
+EXTERNAL_EVENT_SOURCES: Set[str] = {"news_monitor", "chart_terminal", "target_tuner", "sector_rotation", "daily_review"}
 VALID_NEWS_CATEGORIES: Set[str] = {"macro", "political", "sec_filing", "stock", "sector"}
 VALID_NEWS_DIRECTIONS: Set[str] = {"bullish", "bearish", "mixed", "macro_risk"}
 try:

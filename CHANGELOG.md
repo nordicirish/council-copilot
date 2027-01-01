@@ -8,6 +8,10 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: the "Daily Review Ready" alert now appears (`python/alert_monitor.py`)
+- The alert system rejected the daily review as an unknown source, so its alert never showed. Each review day raises one information alert, which stays dismissed if that day is reviewed again.
+- It is a dashboard notice only: the Council's alert list leaves it out, so it cannot push out a market alert (`python/council_context.py`).
+
 ### Fix: the daily review and the daily target check skip market holidays (`python/daily_review.py`, `python/target_tuner.py`, `python/market_timing.py`)
 - Both treated a weekday exchange holiday as a finished session. They now use the last real session, through one trading-day check shared with the portfolio snapshots.
 - A review already saved under a holiday date is kept and not repeated; the next real session is reviewed as usual.

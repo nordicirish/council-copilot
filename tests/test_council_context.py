@@ -90,6 +90,15 @@ class TestSections(unittest.TestCase):
         self.assertEqual([e["ticker"] for e in out["fired_last_48h"]], ["NEW", "AAA"])
         self.assertLessEqual(len(out["fired_last_48h"][1]["message"]), 180)
 
+    def test_review_notice_never_displaces_a_market_alert(self):
+        fired = (NOW - timedelta(hours=1)).isoformat()
+        events = [{"source": "daily_review", "message": "ready", "triggered_at_utc": NOW.isoformat()}] + [
+            {"source": "analytics", "ticker": f"S{i}", "triggered_at_utc": fired} for i in range(council_context.MAX_FIRED_ALERTS)
+        ]
+        out = council_context.alert_summary({"events": events}, now=NOW)
+        self.assertEqual(out["fired_last_48h_count"], council_context.MAX_FIRED_ALERTS)
+        self.assertEqual([e["source"] for e in out["fired_last_48h"]], ["analytics"] * council_context.MAX_FIRED_ALERTS)
+
     def test_news_covers_packet_tickers_only(self):
         out = council_context.news_grounding(NEWS, [{"ticker": "AAA"}, {"ticker": "NONE"}])
         self.assertEqual(list(out), ["_note", "AAA"])

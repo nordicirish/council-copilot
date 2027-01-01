@@ -18,6 +18,7 @@ import fetch_stocks
 import options_gex
 import prompt_budget
 import web_server
+from alert_monitor import AlertMonitor
 
 NY_TZ = ZoneInfo("America/New_York")
 
@@ -183,6 +184,36 @@ class TestDailyReviewScheduler(unittest.TestCase):
                 get_after = web_server.get_daily_review_endpoint()
                 self.assertFalse(get_after["banner_visible"])
             self.assertTrue(os.path.exists(latest_path), "the endpoints must use the temporary files")
+
+    def test_finished_review_raises_one_dismissible_alert(self):
+        with tempfile.TemporaryDirectory() as td:
+            monitor = AlertMonitor(state_path=os.path.join(td, "alerts.json"))
+            logged = []
+
+            def run(force=False):
+                return daily_review.run_daily_review(
+                    lambda turn_id: {"status": "success", "response": "Digest", "improvement_proposals": [{"id": "imp-1"}]},
+                    force=force,
+                    now=dt.datetime(2026, 12, 22, 17, 0, tzinfo=NY_TZ),
+                    notify=web_server._notify_daily_review_ready,
+                    log=logged.append,
+                    latest_path=os.path.join(td, "latest.json"),
+                    archive_dir=os.path.join(td, "archive"),
+                )
+
+            with patch.object(web_server, "ALERT_MONITOR", monitor):
+                self.assertEqual(run()["status"], "ready")
+                payload = monitor.get_dashboard_payload()
+                self.assertEqual(payload["unacknowledged_count"], 1)
+                event = payload["events"][0]
+                self.assertEqual((event["source"], event["severity"], event["label"]), ("daily_review", "info", "Daily Review Ready"))
+                self.assertEqual(
+                    event["message"], "Post-close review for 2026-12-22 is ready (1 proposal(s) awaiting your approval)."
+                )
+                self.assertTrue(monitor.acknowledge_event(event["event_id"]))
+                run(force=True)
+                self.assertEqual(monitor.get_dashboard_payload()["unacknowledged_count"], 0, "a dismissed day stays dismissed")
+            self.assertFalse([line for line in logged if "Notification callback failed" in line])
 
 
 class TestExtractedModuleParity(unittest.TestCase):
