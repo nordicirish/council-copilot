@@ -97,6 +97,22 @@ class TestCouncilData(unittest.TestCase):
         self.assertEqual(regime["SPY_Gamma_Reading"]["status"], "OLD")
         self.assertEqual(gex["spy_gamma_reading"], regime["SPY_Gamma_Reading"])
 
+    def test_rule_enforcer_shows_it_beside_an_unchanged_verdict(self):
+        def reply(row):
+            state = {"status": "OPEN", "tickers": [row]}
+            out = json.loads(ANALYTICS_ENGINE.format_rule_enforcer_response(state, ssot={}, ny_dt=NOW))
+            return out.pop("spy_gamma_reading"), out
+
+        for posture, gex, verdict in (("LONG_GAMMA", 1.2, "CLEAR"), ("SHORT_GAMMA", -1.2, "VETO")):
+            fresh, rest = reply(_spy(posture, gex, age_sec=60))
+            self.assertEqual((fresh["status"], rest["verdict"]), ("CURRENT", verdict))
+            for age, status in ((7200, "OLD"), (None, "UNKNOWN_AGE")):
+                reading, other = reply(_spy(posture, gex, age_sec=age))
+                self.assertEqual(reading["status"], status)
+                self.assertIn("note", reading)
+                self.assertEqual(other, rest)
+        self.assertEqual(reply(_spy("NEUTRAL", 0.0))[0]["status"], "MISSING")
+
     def test_market_data_tool_carries_it(self):
         with patch.object(fetch_stocks, "GLOBAL_STATE", {"status": "OPEN"}), patch.object(
             fetch_stocks, "get_global_state_snapshot", return_value={"status": "OPEN", "tickers": [_spy(age_sec=None)]}

@@ -1539,6 +1539,8 @@ class AnalyticsEngine:
             "source": "python_deterministic",
             "as_of_ny": bundle["as_of_ny"],
             "verdict": verdict,
+            # Beside the verdict, never an input to it: CLEAR can rest on an old or missing SPY reading.
+            "spy_gamma_reading": bundle["regime"]["spy_gamma_reading"],
             "has_global_vetoes": bool(bundle["global_vetoes"]),
             "has_sec_dilution_vetoes": bool(sec_dilution_vetoes),
             "friction_hurdles": bundle["friction_hurdles"],
