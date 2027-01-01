@@ -710,24 +710,39 @@ _UNCHECKED_GATE_NAMES = {
 }
 
 
+def _spy_gamma_reading(
+    regime_obj: Mapping[str, Any], fetched_at: Any, max_age_sec: Any, now_ts: float
+) -> Dict[str, Any]:
+    """Whether SPY has a gamma reading and how old its option chains are. An age that cannot be proven is never current."""
+    # The feed fills in 0 / NEUTRAL when SPY has no options data, so that pair is not a reading.
+    posture = str(regime_obj.get("spy_dealer_posture") or "").strip().upper()
+    net_gex = _dec(regime_obj.get("spy_net_gex"))
+    if posture not in ("LONG_GAMMA", "SHORT_GAMMA") and (net_gex is None or net_gex == 0):
+        return {"status": "MISSING", "as_of_utc": None}
+    fetched, max_age = _pos_dec(fetched_at), _pos_dec(max_age_sec)
+    age = float(Decimal(str(now_ts)) - fetched) if fetched is not None else None
+    if age is None or max_age is None or age < -60:
+        return {"status": "UNKNOWN_AGE", "as_of_utc": None}
+    as_of = datetime.fromtimestamp(float(fetched), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"status": "CURRENT" if age < float(max_age) else "OLD", "as_of_utc": as_of}
+
+
 def _unchecked_gates(
-    regime_obj: Mapping[str, Any], new_buy_limits: Mapping[str, Any], active_veto_ids: Set[str]
+    regime_obj: Mapping[str, Any], new_buy_limits: Mapping[str, Any], active_veto_ids: Set[str], spy_gamma_status: str
 ) -> List[Dict[str, Any]]:
     """Global buy rules that could not be evaluated for lack of data. Reports only; never changes a gate.
 
-    A veto that fired is a complete answer, even if another of its inputs is missing.
+    A veto that fired is a complete answer, even if another of its inputs is missing. It also stays in force
+    when the SPY gamma reading is old: missing fresh data must never lift a buy freeze.
     """
     out: List[Dict[str, Any]] = []
     vol_missing = [name for name in ("VIX", "VVIX") if _pos_dec(regime_obj.get(name.lower())) is None]
     if vol_missing and "ENH_72" not in active_veto_ids:
         out.append({"rule_id": "ENH_72", "missing_inputs": vol_missing})
 
-    # The feed fills in 0 / NEUTRAL when SPY has no options data, so that pair is not a reading.
-    posture = str(regime_obj.get("spy_dealer_posture") or "").strip().upper()
-    net_gex = _dec(regime_obj.get("spy_net_gex"))
-    spy_read = posture in ("LONG_GAMMA", "SHORT_GAMMA") or (net_gex is not None and net_gex != 0)
-    if not spy_read and "MANDATE_48" not in active_veto_ids:
-        out.append({"rule_id": "MANDATE_48", "missing_inputs": ["SPY options data"]})
+    if spy_gamma_status != "CURRENT" and "MANDATE_48" not in active_veto_ids:
+        missing = "SPY options data" if spy_gamma_status == "MISSING" else "recent SPY options data"
+        out.append({"rule_id": "MANDATE_48", "missing_inputs": [missing]})
 
     unknown = new_buy_limits.get("unknown_inputs")
     if not isinstance(unknown, (list, tuple)) or "rates_credit_stress" in unknown:
@@ -780,8 +795,13 @@ def evaluate_entry_opportunities(
     limit: int = _DEFAULT_LIMIT,
     include_closed_outcomes: bool = True,
     now_utc: Optional[datetime] = None,
+    spy_gamma_fetched_at: Optional[float] = None,
+    spy_gamma_max_age_sec: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Build the read-only Entry Opportunity Planner payload. Zero writes, zero side effects."""
+    """Build the read-only Entry Opportunity Planner payload. Zero writes, zero side effects.
+
+    `spy_gamma_fetched_at` is the epoch time SPY's option chains were fetched; without it the gamma rule is unchecked.
+    """
     now_dt = now_utc.astimezone(timezone.utc) if isinstance(now_utc, datetime) else datetime.now(timezone.utc)
     now_ts = now_dt.timestamp()
 
@@ -806,7 +826,8 @@ def evaluate_entry_opportunities(
     blocking_global_ids = {str(v.get("rule_id") or "GLOBAL_VETO").strip().upper() for v in blocking_global_vetoes}
 
     new_buy_limits = bundle.get("new_buy_limits") if isinstance(bundle.get("new_buy_limits"), Mapping) else {}
-    unchecked_gates = _unchecked_gates(regime_obj, new_buy_limits, blocking_global_ids)
+    spy_gamma = _spy_gamma_reading(regime_obj, spy_gamma_fetched_at, spy_gamma_max_age_sec, now_ts)
+    unchecked_gates = _unchecked_gates(regime_obj, new_buy_limits, blocking_global_ids, spy_gamma["status"])
     global_size_cap = _pos_dec(new_buy_limits.get("size_cap"))
     blocked_setups = {str(s).strip().upper() for s in (new_buy_limits.get("blocked_setups") or ()) if str(s).strip()}
     binding_rule = new_buy_limits.get("binding_rule")
@@ -1272,6 +1293,7 @@ def evaluate_entry_opportunities(
             "regime": live_regime,
             "vix": _q2(live_vix),
             "unchecked_gates": unchecked_gates,
+            "spy_gamma_reading": spy_gamma,
             "global_vetoes": [
                 {"rule_id": v.get("rule_id"), "action": v.get("action"), "reason": v.get("reason")}
                 for v in global_vetoes

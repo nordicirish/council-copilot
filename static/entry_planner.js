@@ -200,6 +200,14 @@
         }).join('');
     }
 
+    // An old SPY reading is named even when its buy freeze is active: the freeze stays, but on old data.
+    function _eopGammaAgeText(reading) {
+        const r = _eopObj(reading);
+        if (r.status !== 'OLD' && r.status !== 'UNKNOWN_AGE') return '';
+        const when = _eopEt(r.as_of_utc);
+        return `SPY gamma reading is ${r.status === 'OLD' ? 'old' : 'of unknown age'}${when ? ` (fetched ${when})` : ''}`;
+    }
+
     function _eopGateBadge(overlay) {
         const g = overlay && typeof overlay === 'object' ? overlay : {};
         const st = g.status || 'CLEAR';
@@ -478,6 +486,7 @@
 
         const gates = (Array.isArray(gate.active_gates) ? gate.active_gates : []).map((g) => `${_eopFriendlyRule(g.rule_id)} (${g.severity === 'BLOCK' ? 'blocks buys' : 'caps size'})`);
         const unchecked = _eopUncheckedNames(gate.unchecked_gates);
+        const gammaAge = _eopGammaAgeText(_eopObj(_eopObj(_eopState.shown).context).spy_gamma_reading);
         const market = [`Active buy rules: ${gates.length ? gates.join(', ') : 'no block or cap found in the checks run'}.`];
         if (!Array.isArray(rd.decision_active_vetoes)) market.push('Vetoes at the time of the call were not recorded.');
         else {
@@ -502,7 +511,7 @@
         const evidence = [
             priced ? `${(QUOTE_MODE_META[c.quote_mode] || QUOTE_MODE_META.UNAVAILABLE).label} quote${_eopEt(q.observation_time) ? ` from ${_eopEt(q.observation_time)}` : ', time not available'}${q.freshness ? ` (${String(q.freshness).toLowerCase()})` : ''}.` : 'No usable quote right now.',
             `${c.split_factor == null ? 'Share splits since the call: not checked' : (Number(c.split_factor) !== 1 ? 'Prices are adjusted for a share split since the call' : 'No share split found since the call')}. ${sec}.`,
-            unchecked.length ? `Not checked, data unavailable: ${unchecked.join(', ')}.` : 'Volatility, SPY gamma and rates/credit checks had data.',
+            unchecked.length ? `Not checked, data unavailable: ${unchecked.join(', ')}.` : (gammaAge ? `${gammaAge}. Volatility and rates/credit checks had data.` : 'Volatility, SPY gamma and rates/credit checks had data.'),
         ];
 
         return [
@@ -971,7 +980,10 @@
             const ctx = data.context || {};
             const regTxt = _eopFriendlyRegime(ctx.regime);
             const unchecked = _eopUncheckedNames(ctx.unchecked_gates);
-            body.innerHTML = `<div class="eop-empty-line">No conditional buy setups awaiting entry review yet · Live regime: <strong>${_eopEsc(regTxt)}</strong> · ${unchecked.length ? `Not checked (data unavailable): ${_eopEsc(unchecked.join(', '))} · ` : ''}New waiting buys appear here once logged by the Council, and you can assess each one.</div>`;
+            const vetoes = Number(ctx.blocking_veto_count) || 0;
+            const gammaAge = _eopGammaAgeText(ctx.spy_gamma_reading);
+            const notes = `${vetoes > 0 ? `${vetoes} hard buy veto${vetoes === 1 ? '' : 'es'} active · ` : ''}${gammaAge ? `${_eopEsc(gammaAge)} · ` : ''}`;
+            body.innerHTML = `<div class="eop-empty-line">No conditional buy setups awaiting entry review yet · Live regime: <strong>${_eopEsc(regTxt)}</strong> · ${unchecked.length ? `Not checked (data unavailable): ${_eopEsc(unchecked.join(', '))} · ` : ''}${notes}New waiting buys appear here once logged by the Council, and you can assess each one.</div>`;
             return;
         }
 
@@ -997,6 +1009,7 @@
         const blkCnt = Number(ctx.blocking_veto_count) || 0;
         const capNum = _eopNum(nbl.size_cap);
         const uncheckedChips = _eopUncheckedChips(ctx.unchecked_gates);
+        const gammaAge = _eopGammaAgeText(ctx.spy_gamma_reading);
         const ruleChip = blkCnt > 0
             ? `<span class="eop-ctx-chip is-blocked">⊘ ${blkCnt} hard buy veto${blkCnt === 1 ? '' : 'es'} active</span>`
             : (capNum !== null && capNum < 1
@@ -1034,7 +1047,7 @@
             <div class="eop-context-bar">
                 <span class="eop-ctx-chip">Regime: <strong>${_eopEsc(_eopFriendlyRegime(ctx.regime))}</strong>${ctx.vix != null ? ` (VIX ${_eopEsc(String(ctx.vix))})` : ' (VIX unavailable)'}</span>
                 ${ruleChip}
-                ${uncheckedChips}
+                ${uncheckedChips}${gammaAge ? `<span class="eop-ctx-chip is-capped">${_eopEsc(gammaAge)}</span>` : ''}
                 <span class="eop-ctx-chip">Unallocated cash: <strong>${_eopEsc(cashTxt)}</strong></span>
                 <span class="eop-ctx-chip">Nordea L${_eopEsc(String(ctx.nordea_level || 1))} · ${_eopEsc(String(ctx.nordea_round_trip_pct ?? '—'))}% RT floor</span>
             </div>

@@ -5533,6 +5533,24 @@ async function main() {
             assert(badgeText().includes('Rules not fully checked') && cardOf('ACME').textContent.includes(`Not checked, because data is unavailable: ${name}.`), `card must name the unchecked rule: ${name}`);
             assert(!card.querySelector('img'), 'missing input names must be escaped');
         }
+        for (const [reading, text] of [
+            [{ status: 'OLD', as_of_utc: '2026-12-30T20:40:00Z' }, 'SPY gamma reading is old (fetched 30 Dec 2026, 15:40 ET)'],
+            [{ status: 'UNKNOWN_AGE', as_of_utc: null }, 'SPY gamma reading is of unknown age'],
+            [{ status: 'CURRENT', as_of_utc: '2026-12-30T20:40:00Z' }, ''], [{ status: 'MISSING', as_of_utc: null }, ''], [undefined, ''],
+        ]) {
+            gapPayload.context.spy_gamma_reading = reading;
+            gapPayload.context.blocking_veto_count = 1;
+            window.EntryPlanner.renderEntryPlanner(gapPayload);
+            assert(text ? barText().includes(text) : !barText().includes('SPY gamma reading'), `gamma age notice: ${text || 'none expected'}`);
+            assert(barText().includes('1 hard buy veto active'), 'an old reading must not hide an active veto');
+            const empty = JSON.parse(JSON.stringify(gapPayload));
+            Object.assign(empty, { candidates: [] });
+            empty.summary.total_candidates = 0;
+            window.EntryPlanner.renderEntryPlanner(empty);
+            const line = card.querySelector('.eop-empty-line').textContent;
+            assert(line.includes('1 hard buy veto active') && (text ? line.includes(text) : !line.includes('SPY gamma reading')), `empty line: ${line}`);
+        }
+        gapPayload.context.blocking_veto_count = 0;
         gapPayload.context.unchecked_gates = GAPS.slice(0, 3).map(([rule_id, missing_inputs]) => ({ rule_id, missing_inputs }));
         gapPayload.context.vix = null;
         gapPayload.context.new_buy_limits.size_cap = 0.5;
@@ -5610,6 +5628,16 @@ async function main() {
         assert(!/BUY NOW|Place Order|Arm /i.test(eop.card.textContent) && !/ on[a-z]+=/i.test(eop.card.querySelector('.eop-assess-head').outerHTML), 'no execution wording or inline handlers');
         const inline = [...eop.card.querySelectorAll('*')].filter((el) => [...el.attributes].some((at) => at.name.startsWith('on')));
         assert.strictEqual(inline.length, 0, 'no inline event handlers');
+    });
+
+    check('Human assessment: an old SPY gamma reading is never described as a completed check', () => {
+        const p = eop.payload();
+        const facts = () => eop.of('ACME').querySelector('.eop-guide > li:last-child').textContent;
+        eop.render(p);
+        assert(facts().includes('Volatility, SPY gamma and rates/credit checks had data.'));
+        p.context.spy_gamma_reading = { status: 'OLD', as_of_utc: '2026-12-30T20:40:00Z' }; // the freeze fired, so nothing is listed as unchecked
+        eop.render(p);
+        assert(facts().includes('SPY gamma reading is old (fetched 30 Dec 2026, 15:40 ET)') && !facts().includes('SPY gamma and rates'), facts());
     });
 
     check('Human assessment: unusable quotes, unknown split basis and odd identities never look current or assessable', () => {

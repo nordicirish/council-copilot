@@ -167,6 +167,8 @@ def _run(rows, bars_map=None, live_state=None, analytics=None, **kw):
     frames = bars_map or {"ACME": _bars([FLAT, (128, 133, 127, 132)], 10), "SPY": _bars([(500,) * 4], 10)}
     ls = live_state if live_state is not None else _live_state([_live_row()])
     ab = analytics if analytics is not None else _analytics()
+    kw.setdefault("spy_gamma_fetched_at", NOW_DT.timestamp() - 60)
+    kw.setdefault("spy_gamma_max_age_sec", fetch_stocks.GEX_REFRESH_TTL_SECONDS)
     with patch.object(ep, "get_nordea_level", return_value=kw.pop("nordea_level", 1)):
         return ep.evaluate_entry_opportunities(
             rows if isinstance(rows, list) else [rows],
@@ -559,11 +561,56 @@ class TestUncheckedGates(unittest.TestCase):
         def unchecked(posture, gex, rates):
             regime = ae.classify_regime([row("^VIX"), row("^VVIX"), row("SPY", dealer_posture=posture, net_gex_total=gex)], "OPEN")
             vetoes = {v["rule_id"] for v in ae.AnalyticsEngine._evaluate_global_vetoes(regime)}
-            return [g["rule_id"] for g in ep._unchecked_gates(regime, ae.compute_new_buy_limits(rates, None), vetoes)]
+            reading = ep._spy_gamma_reading(regime, 1000, 1800, 1060)
+            return [g["rule_id"] for g in ep._unchecked_gates(regime, ae.compute_new_buy_limits(rates, None), vetoes, reading["status"])]
 
         self.assertEqual(unchecked("NEUTRAL", 0.0, None), ["MANDATE_48", "A-3"])
         self.assertEqual(unchecked("LONG_GAMMA", 1.2, {"state": "CALM"}), [])
         self.assertEqual(unchecked("SHORT_GAMMA", -1.2, {"state": "WARNING"}), [])
+
+
+class TestSpyGammaAge(unittest.TestCase):
+    """An old SPY gamma reading never counts as an all-clear, and never lifts an active buy freeze."""
+
+    ROW = {"trigger": "130", "stop": "118", "target": "154"}
+    FREEZE = {"rule_id": "MANDATE_48", "action": "FREEZE_NEW_CAPITAL", "reason": "short gamma"}
+
+    def _ctx(self, age, analytics=None, **kw):
+        fetched = None if age is None else NOW_DT.timestamp() - age
+        out = _run(_call_row(self.ROW), analytics=analytics, spy_gamma_fetched_at=fetched, **kw)
+        return out["context"], out["candidates"][0]
+
+    def test_age_boundary_uses_the_feed_limit(self):
+        limit = fetch_stocks.GEX_REFRESH_TTL_SECONDS
+        for age, status in ((0, "CURRENT"), (limit - 1, "CURRENT"), (limit, "OLD"), (3 * 86400, "OLD")):
+            with self.subTest(age=age):
+                ctx, cand = self._ctx(age)
+                self.assertEqual(ctx["spy_gamma_reading"]["status"], status)
+                self.assertRegex(ctx["spy_gamma_reading"]["as_of_utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+                want = [] if status == "CURRENT" else [{"rule_id": "MANDATE_48", "missing_inputs": ["recent SPY options data"]}]
+                self.assertEqual(ctx["unchecked_gates"], want)
+                self.assertEqual((cand["planner_state"], cand["gate_overlay"]["status"]), ("TRIGGER_CONFIRMED", "CLEAR"))
+
+    def test_unprovable_age_is_not_current(self):
+        now = NOW_DT.timestamp()
+        for fetched, limit in ((None, 1800), (0, 1800), (float("nan"), 1800), (True, 1800), ("x", 1800), (now + 3600, 1800), (now, None), (now, 0)):
+            with self.subTest(fetched=fetched, limit=limit):
+                out = _run(_call_row(self.ROW), spy_gamma_fetched_at=fetched, spy_gamma_max_age_sec=limit)
+                self.assertEqual(out["context"]["spy_gamma_reading"], {"status": "UNKNOWN_AGE", "as_of_utc": None})
+                self.assertEqual([g["rule_id"] for g in out["context"]["unchecked_gates"]], ["MANDATE_48"])
+
+    def test_old_reading_keeps_an_active_freeze(self):
+        short = _analytics(spy_posture="SHORT_GAMMA", spy_gex=-0.5, global_vetoes=[self.FREEZE])
+        for age in (60, 86400, None):
+            with self.subTest(age=age):
+                ctx, cand = self._ctx(age, short)
+                self.assertEqual((cand["gate_overlay"]["status"], ctx["blocking_veto_count"]), ("BLOCKED_BY_GATE", 1))
+                self.assertEqual(ctx["unchecked_gates"], [])
+
+    def test_missing_reading_stays_missing_whatever_the_fetch_time(self):
+        ctx, _ = self._ctx(60, _analytics(spy_posture="NEUTRAL", spy_gex=0.0))
+        self.assertEqual(ctx["spy_gamma_reading"], {"status": "MISSING", "as_of_utc": None})
+        self.assertEqual(ctx["unchecked_gates"][0]["missing_inputs"], ["SPY options data"])
 
 
 class TestCapApplies(unittest.TestCase):
@@ -736,6 +783,13 @@ class TestCacheOnlyHistory(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(attempts, [])
         return response.json(), looked_up
+
+    def test_endpoint_takes_the_gamma_age_from_the_feed_cache(self):
+        now = datetime.now(timezone.utc).timestamp()
+        for fetched, status in (({"SPY": now - 60}, "CURRENT"), ({"SPY": now - 7200}, "OLD"), ({"QQQ": now}, "UNKNOWN_AGE")):
+            with self.subTest(status=status), patch.dict(fetch_stocks.cache.last_gex_fetch, fetched, clear=True):
+                body, _ = self._get([], {})
+                self.assertEqual(body["context"]["spy_gamma_reading"]["status"], status)
 
     def test_no_waiting_buys_means_no_history_lookup(self):
         for log in ([], [_call_row({}, op=None, condition="UNCONDITIONAL", state="NO_CONDITION", action="SELL")]):

@@ -8,6 +8,11 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 
 ## [Unreleased] — Daily portfolio gains & losses, Sell signals vs holding, Local security hardening, Sector rotation monitor, local trade memory, News alerts monitor, Cloud News & Earnings Digest
 
+### Fix: an old SPY gamma reading no longer counts as checked (`python/entry_planner.py`, `python/web_server.py`, `static/entry_planner.js`)
+- The Entry Opportunity Planner now treats SPY option data older than the feed's own 30-minute limit, or of unknown age, as **not checked**, and shows when it was fetched. Before, a reading never expired there.
+- An active SPY short-gamma buy freeze stays in force on old data and is labelled as such. Veto rules, thresholds and the data sent to the Council are unchanged.
+- New read-only field `context.spy_gamma_reading` (`entry_planner.js?v=1.05`).
+
 ### Fix: stop hook timing out on dashboard changes (`scripts/stage_gate.py`)
 - The stage gate ran both dashboard JavaScript suites twice, which took the fast gate to the stop hook's 60-second limit. Each suite now runs once, side by side with the Python tests. The limit is unchanged.
 - The gate's own JavaScript runs now require `ALL PASSED`, as the Python wrappers already did, so a suite that stops early without an error still fails.

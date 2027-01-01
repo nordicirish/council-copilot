@@ -4283,6 +4283,7 @@ def get_entry_planner_evaluation(limit: int = 25, include_closed_outcomes: bool 
         except Exception:
             sec_cache = {}
 
+        import fetch_stocks
         fx_rate = fx_info.get("rate") if isinstance(fx_info, dict) else None
         result = entry_planner.evaluate_entry_opportunities(
             raw_log,
@@ -4297,6 +4298,8 @@ def get_entry_planner_evaluation(limit: int = 25, include_closed_outcomes: bool 
             history_provider=entry_planner.cached_history_provider,
             limit=limit,
             include_closed_outcomes=include_closed_outcomes,
+            spy_gamma_fetched_at=fetch_stocks.cache.last_gex_fetch.get("SPY"),
+            spy_gamma_max_age_sec=fetch_stocks.GEX_REFRESH_TTL_SECONDS,
         )
         return DecimalJSONResponse(result)
     except Exception as e:
