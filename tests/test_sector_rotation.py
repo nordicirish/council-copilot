@@ -694,7 +694,21 @@ class TestGetStatusAndAlerts(SectorRotationStateMixin, unittest.TestCase):
 
     def test_routes_get_and_post_refresh(self):
         from fastapi.testclient import TestClient
+        import improvement_proposals as ip
         import web_server
+        from alert_monitor import AlertMonitor
+
+        # The refresh and reset routes write alerts and proposals, so they must never see the Owner's real files.
+        store = ip.ImprovementProposalStore(store_path=os.path.join(self._tmpdir.name, "imp.json"))
+        monitor = AlertMonitor(state_path=os.path.join(self._tmpdir.name, "alerts.json"))
+        for target, value in (
+            ("IMPROVEMENT_STORE", store),
+            ("ALERT_MONITOR", monitor),
+            ("_current_held_and_watched_tickers", lambda: (["UMAC"], [])),
+        ):
+            patcher = patch.object(web_server, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
         self._load_universe()
         client = TestClient(web_server.app, headers=_gem_session_headers())
@@ -712,12 +726,14 @@ class TestGetStatusAndAlerts(SectorRotationStateMixin, unittest.TestCase):
         self.assertIn("alert_performance", r2.json())
         self.assertIn("thresholds", r2.json())
 
-        # Threshold reset route restores defaults
+        # Threshold reset route restores defaults and clears the pending tuning card
+        card = store.stage_rotation_tuning({"held_outflow_min_strength": 65}, "Raise the outflow threshold.")
         sr.update_thresholds({"held_outflow_min_strength": 60}, source="test")
         self.assertEqual(sr.get_thresholds()["held_outflow_min_strength"], 60)
         r3 = client.post("/api/analytics/sector_rotation/thresholds/reset")
         self.assertEqual(r3.status_code, 200)
         self.assertEqual(r3.json()["thresholds"]["active"]["held_outflow_min_strength"], 45)
+        self.assertEqual(store.get(card["id"])["status"], "superseded")
 
 
 class TestThresholdsAndBacktestTuning(SectorRotationStateMixin, unittest.TestCase):
