@@ -61,6 +61,9 @@ _EVALUATION_METHODOLOGY: Dict[str, Any] = {
     "uncertainty_limitation": "non_overlapping_windows_do_not_prove_independence_macro_autocorrelation_may_persist",
 }
 MARKET_EVIDENCE_SCHEMA_VERSION = "1.0"
+# New York date from which Council recommendations save a market snapshot (first stored 2026-12-28).
+# Earlier rows can never have one.
+MARKET_EVIDENCE_CAPTURE_START = date(2026, 12, 25)
 MAX_MARKET_EVIDENCE_BYTES = 4096
 SNAPSHOT_FINGERPRINT_SCOPE = "market_status_plus_0.5pct_bucketed_ticker_prices_and_ssot_digest"
 _FORBIDDEN_EVIDENCE_KEYS = frozenset({
@@ -1521,6 +1524,12 @@ def classify_market_evidence_coverage(entry: Dict[str, Any], votes: Optional[Dic
         return "UNAVAILABLE"
 
 
+def _predates_market_evidence_capture(entry: Dict[str, Any]) -> bool:
+    """True when the decision was logged before snapshots existed. An unreadable time is never explained away."""
+    logged_at = _parse_entry_datetime_ny(_entry_timestamp(entry))
+    return logged_at is not None and logged_at.date() < MARKET_EVIDENCE_CAPTURE_START
+
+
 def _final_bars(hist_df: Any) -> Optional[Tuple[Any, List[date]]]:
     """Oldest-first daily bars with a final close, and their unique NY dates. Today's bar may still move."""
     if hist_df is None or getattr(hist_df, "empty", True) or "Close" not in hist_df.columns:
@@ -2405,6 +2414,7 @@ def backtest_decision_log(
     logged_missing_sa = 0
     logged_invalid_sa = 0
     logged_evidence_counts = {"complete": 0, "partial": 0, "unavailable": 0}
+    logged_unavailable_before_capture = 0
     for e in council_logged_entries:
         _, sa_st = _entry_agreement_score_with_status(e)
         if sa_st == "VALID":
@@ -2415,6 +2425,8 @@ def backtest_decision_log(
             logged_missing_sa += 1
         ev_st = classify_market_evidence_coverage(e, e.get("votes") if isinstance(e.get("votes"), dict) else None)
         logged_evidence_counts[ev_st.lower()] += 1
+        if ev_st == "UNAVAILABLE" and _predates_market_evidence_capture(e):
+            logged_unavailable_before_capture += 1
 
     entries_list, total_logged, duplicates_removed, conflicting_sessions = scored_decisions(raw_list)
     provider = history_provider or _default_history_provider
@@ -2437,6 +2449,7 @@ def backtest_decision_log(
     evaluated_missing_sa = 0
     evaluated_invalid_sa = 0
     evaluated_evidence_counts = {"complete": 0, "partial": 0, "unavailable": 0}
+    evaluated_unavailable_before_capture = 0
     pending = 0
     pending_incomplete_window = 0
     pending_missing_benchmark = 0
@@ -2526,6 +2539,8 @@ def backtest_decision_log(
         sa_score = round(raw_sa, 4) if raw_sa is not None else None
         ev_status = classify_market_evidence_coverage(item, votes)
         evaluated_evidence_counts[ev_status.lower()] += 1
+        if ev_status == "UNAVAILABLE" and _predates_market_evidence_capture(item):
+            evaluated_unavailable_before_capture += 1
 
         if sa_status == "VALID":
             evaluated_with_valid_sa += 1
@@ -2731,6 +2746,11 @@ def backtest_decision_log(
         "market_context_snapshots": {
             "logged": dict(logged_evidence_counts),
             "evaluated": dict(evaluated_evidence_counts),
+            "capture_started_on": MARKET_EVIDENCE_CAPTURE_START.isoformat(),
+            "unavailable_before_capture": {
+                "logged": logged_unavailable_before_capture,
+                "evaluated": evaluated_unavailable_before_capture,
+            },
         },
     }
 

@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import date
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 
+import decision_backtester  # noqa: E402
 import web_server  # noqa: E402
 from alert_monitor import AlertMonitor  # noqa: E402
 from analytics_engine import AnalyticsEngine  # noqa: E402
@@ -1462,8 +1464,29 @@ class TestBacktesterAndSecEdgar(unittest.TestCase):
         self.assertEqual(rev_ev["data_quality"]["agreement_stratification_sample_size"], 1)
         self.assertEqual(rev_ev["data_quality"]["logged_missing_sa"], 2)
         self.assertEqual(rev_ev["data_quality"]["market_context_snapshots"]["evaluated"], {"complete": 1, "partial": 1, "unavailable": 1})
+        self.assertEqual(
+            rev_ev["data_quality"]["market_context_snapshots"]["unavailable_before_capture"], {"logged": 1, "evaluated": 1}
+        )
         self.assertNotIn("agreement_score_calibration", rev_ev["backtest_summary"])
         self.assertIn("agreement_score_outcome_stratification", rev_ev["backtest_summary"])
+
+    def test_missing_snapshots_are_split_by_when_saving_began(self):
+        idx = pd.bdate_range("2026-11-02", periods=15, tz="America/New_York")
+        bars = pd.DataFrame({"Close": [10.0 + 0.1 * i for i in range(15)]}, index=idx)
+        rows = [
+            # 04:59Z on 5 November is still the evening of the 4th in New York; one minute later it is the 5th.
+            {"session_id": f"t-{i}", "ticker": f"T{i}", "action_proposed": "HOLD", "timestamp": ts, "price": 10.0}
+            for i, ts in enumerate(("2026-11-03T15:00:00Z", "2026-11-05T04:59:00Z", "2026-11-05T05:00:00Z", "2026-11-06T15:00:00Z"))
+        ]
+        bad_time = {"session_id": "t-bad", "ticker": "BAD", "action_proposed": "HOLD", "timestamp": "not a time", "price": 10.0}
+        self.assertEqual(decision_backtester.MARKET_EVIDENCE_CAPTURE_START.isoformat(), "2026-12-25")
+        with patch.object(decision_backtester, "MARKET_EVIDENCE_CAPTURE_START", date(2026, 11, 5)):
+            bt = backtest_decision_log(rows + [bad_time], history_provider=lambda _sym: bars)
+        snaps = bt["evidence_coverage"]["market_context_snapshots"]
+        self.assertEqual(snaps["capture_started_on"], "2026-11-05")
+        self.assertEqual(snaps["logged"]["unavailable"], 5)
+        self.assertEqual(snaps["evaluated"]["unavailable"], 4)
+        self.assertEqual(snaps["unavailable_before_capture"], {"logged": 2, "evaluated": 2}, "later or undated gaps stay current")
 
     def test_three_state_sa_status_end_to_end_logging_persistence_and_backtest_reconciliation(self):
         """End-to-end: missing, malformed, boolean, non-finite, out-of-range, and valid S_A values
