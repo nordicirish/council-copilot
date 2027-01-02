@@ -391,6 +391,18 @@ class TestReadOnly(WaitingBuyCase):
         self.assertEqual(result["rows"][0]["outcome"], "PRICE_REACHED")
         self.assertEqual(db.scored_decisions(log)[0], [])
 
+    def test_only_saved_prices_are_used(self):
+        from fetch_stocks import cache
+
+        frames = {"ACME": _bars([FLAT, (128, 131, 127, 130)], 45), "SPY": _bars([(500,) * 4], 45)}
+        with patch("yfinance.Ticker", side_effect=AssertionError("must not download")):
+            with patch.object(cache, "history", frames):
+                self.assertEqual(wbe.evaluate_waiting_buys([_row(BREAKOUT, ">=")])["rows"][0]["outcome"], "PRICE_REACHED")
+            with patch.object(cache, "history", {}):
+                result = wbe.evaluate_waiting_buys([_row(BREAKOUT, ">=")])
+        self.assertEqual(result["rows"][0]["outcome"], "NO_PRICE_HISTORY")
+        self.assertIsNone(result["prices_through"])
+
     def test_endpoint(self):
         from fastapi.testclient import TestClient
         import web_server

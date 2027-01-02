@@ -9,9 +9,10 @@ import unittest
 from unittest.mock import patch
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-sys.path.insert(0, os.path.join(ROOT, "python"))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
+# python/ must come before the repo root: both hold a web_server.py, and the root one is only a launcher.
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "python"))
 
 from fastapi.testclient import TestClient  # noqa: E402
 

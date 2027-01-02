@@ -556,6 +556,14 @@ class TestPreToolGuardHook(unittest.TestCase):
             self.assertEqual(decide("PowerShell", cmd), "allow", cmd)
         self.assertEqual(decide("PowerShell", "git push origin main"), "allow")
 
+    def test_commands_with_non_ascii_text_are_read_and_still_denied(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+        command = "echo \u201chi\u201d; git push --force origin main"
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+        out = subprocess.run([sys.executable, str(ROOT / "scripts" / "hook_pre_tool_guard.py")], env=env, capture_output=True,
+                             input=json.dumps(payload, ensure_ascii=False).encode("utf-8"), timeout=30)
+        self.assertEqual(json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_claude_settings_route_powershell_through_the_guard(self):
         settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
         self.assertIn("PowerShell", settings["hooks"]["PreToolUse"][0]["matcher"].split("|"))

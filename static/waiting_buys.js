@@ -89,7 +89,7 @@
             glyph: '◌',
             cls: 'wb-outcome-no-history',
             group: 'limit',
-            detail: 'Daily OHLC bar history covering the call date was unavailable.',
+            detail: 'No saved daily prices cover the call date. Prices are saved only for stocks the app is tracking.',
         }),
     });
 

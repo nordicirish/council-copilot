@@ -709,11 +709,14 @@ _UNCHECKED_GATE_NAMES = {
     "ENH_72": "volatility veto",
     "MANDATE_48": "SPY gamma veto",
     "A-3": "rates and credit cap",
+    "ENH_47": "macro event cap",
+    "ENH_117": "SEC dilution check",
 }
 
 
 def _unchecked_gates(
-    regime_obj: Mapping[str, Any], new_buy_limits: Mapping[str, Any], active_veto_ids: Set[str], spy_gamma_status: str
+    regime_obj: Mapping[str, Any], new_buy_limits: Mapping[str, Any], active_veto_ids: Set[str], spy_gamma_status: str,
+    macro_cal: Mapping[str, Any],
 ) -> List[Dict[str, Any]]:
     """Global buy rules that could not be evaluated for lack of data. Reports only; never changes a gate.
 
@@ -732,6 +735,10 @@ def _unchecked_gates(
     unknown = new_buy_limits.get("unknown_inputs")
     if not isinstance(unknown, (list, tuple)) or "rates_credit_stress" in unknown:
         out.append({"rule_id": "A-3", "missing_inputs": ["rates and credit data"]})
+
+    # With no event ahead, the calendar has run out: that is not the same as a quiet period.
+    if _dec((macro_cal.get("next_event") or {}).get("hours_away")) is None:
+        out.append({"rule_id": "ENH_47", "missing_inputs": ["upcoming economic events"]})
     return out
 
 
@@ -811,13 +818,13 @@ def evaluate_entry_opportunities(
     blocking_global_ids = {str(v.get("rule_id") or "GLOBAL_VETO").strip().upper() for v in blocking_global_vetoes}
 
     new_buy_limits = bundle.get("new_buy_limits") if isinstance(bundle.get("new_buy_limits"), Mapping) else {}
+    macro_cal = bundle.get("macro_calendar") if isinstance(bundle.get("macro_calendar"), Mapping) else {}
     spy_gamma = spy_gamma_reading(regime_obj, spy_gamma_fetched_at, spy_gamma_max_age_sec, now_ts)
-    unchecked_gates = _unchecked_gates(regime_obj, new_buy_limits, blocking_global_ids, spy_gamma["status"])
+    unchecked_gates = _unchecked_gates(regime_obj, new_buy_limits, blocking_global_ids, spy_gamma["status"], macro_cal)
     global_size_cap = _pos_dec(new_buy_limits.get("size_cap"))
     blocked_setups = {str(s).strip().upper() for s in (new_buy_limits.get("blocked_setups") or ()) if str(s).strip()}
     binding_rule = new_buy_limits.get("binding_rule")
 
-    macro_cal = bundle.get("macro_calendar") if isinstance(bundle.get("macro_calendar"), Mapping) else {}
     next_ev = macro_cal.get("next_event") if isinstance(macro_cal.get("next_event"), Mapping) else {}
     hours_away = _dec(next_ev.get("hours_away"))
     macro_tier1_active = bool(hours_away is not None and hours_away <= Decimal(str(MACRO_CALENDAR_TIER1_HOURS)))
@@ -1162,7 +1169,8 @@ def evaluate_entry_opportunities(
         gate_overlay = {
             "status": gate_status,
             "active_gates": active_gates,
-            "unchecked_gates": [g["rule_id"] for g in unchecked_gates],
+            "unchecked_gates": [g["rule_id"] for g in unchecked_gates]
+            + (["ENH_117"] if sec_status.startswith("UNCHECKED") else []),
             "size_cap": _q2(global_size_cap),
             "binding_rule": binding_rule,
             "setup_classification": setup_name,

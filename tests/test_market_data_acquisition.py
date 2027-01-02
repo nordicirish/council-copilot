@@ -10,11 +10,14 @@ from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "python")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling test helpers
 
+import no_internet
 import background_intelligence as bi
 import fetch_stocks as fs
 
 
+setUpModule = no_internet.block
 NY_TZ = ZoneInfo("America/New_York")
 UTC_TZ = timezone.utc
 
@@ -486,8 +489,13 @@ class TestStage222TimestampsBatchAndOrdering(_MarketDataTestBase):
         fb_gate = threading.Event()
 
         def slow_chart(sym, status):
-            fb_gate.wait(timeout=3.0)
-            return 180.0, 50_000, 0, 0, _utc_iso(ts_fb)
+            self.assertTrue(fb_gate.wait(timeout=30.0))
+            observed = _utc_iso(ts_fb)
+            return {
+                "price": fs.TimestampedValue(value=180.0, obs_time=observed, source="INTRADAY_CHART"),
+                "session_volume": None, "premarket_volume": None, "after_hours_volume": None,
+                "chart_obs_utc_iso": observed, "legacy_tuple": (180.0, 0, 0, 0, observed),
+            }
 
         def fast_batch(tickers):
             return {
@@ -498,9 +506,15 @@ class TestStage222TimestampsBatchAndOrdering(_MarketDataTestBase):
         def fast_vwap_bars(sym, status):
             return [(194.0, 194.0, 194.0, 1000.0)], _utc_iso(ts_vwap), False
 
+        audit = []
+
+        def stale_quote_rejected():  # a worker stops counting as busy just before its result arrives
+            audit.extend(fs.apply_background_market_data_results())
+            return any(r.key.target == "QUOTE:AAPL" and not ok for r, ok, _ in audit)
+
         with _isolated_market_coordinators(max_workers=3) as (mkt_coord, _, _, _):
             try:
-                with patch.object(fs, "_acquire_live_chart_data_raw", side_effect=slow_chart), \
+                with patch.object(fs, "_acquire_live_chart_observations_raw", side_effect=slow_chart), \
                      patch.object(fs, "get_premarket_volume_chart", return_value=0), \
                      patch.object(fs, "get_finnhub_quote", return_value=(0, 0, 0)), \
                      patch.object(fs, "_extract_fast_info_snapshot", return_value={}), \
@@ -528,8 +542,7 @@ class TestStage222TimestampsBatchAndOrdering(_MarketDataTestBase):
                     # Release older fallback: must NOT overwrite newer batch quote
                     fb_gate.set()
                     self.assertTrue(_wait_workers_idle(mkt_coord))
-                    audit = fs.apply_background_market_data_results()
-                    self.assertTrue(any(r.key.target == "QUOTE:AAPL" and not ok for r, ok, _ in audit))
+                    self.assertTrue(_wait_until(stale_quote_rejected))
                     self.assertAlmostEqual(fs.cache.prices["AAPL"], 195.0)
             finally:
                 fb_gate.set()

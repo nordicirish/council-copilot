@@ -16,9 +16,14 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling test helpers
 
+import no_internet
 import colab_calibration
 from colab_workers import quant_scout_worker
+
+
+setUpModule = no_internet.block
 
 
 def _make_price_df(returns: np.ndarray, start_price: float = 100.0, daily_vol_shares: float = 1_000_000.0):

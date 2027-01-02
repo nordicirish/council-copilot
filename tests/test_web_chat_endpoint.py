@@ -25,10 +25,15 @@ from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling test helpers
 
 import atomic_io
 import web_server
+import no_internet
 import fetch_stocks
+
+
+setUpModule = no_internet.block
 
 
 def _gem_session_headers():

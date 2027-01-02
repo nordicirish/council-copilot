@@ -3,10 +3,13 @@
 from contextlib import closing
 import json
 from pathlib import Path
+import re
+import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -174,6 +177,31 @@ class TestPrivateFigures(unittest.TestCase):
         target.unlink()
         (self.root / "caf\u00e9 x.json").write_bytes(b'{"ticker": "ZZTA",\r\n "shares": "4321"}\r\n' + b"9" * 5000)
         self.assertEqual([f["where"] for f in figures.scan(self.root)["findings"]], ["caf\u00e9 x.json:2"])
+
+    def test_the_folder_the_commit_runs_in_is_checked(self):
+        self._repo()
+        tree = self.root.parent / (self.root.name + "-tree")
+        self._git("worktree", "add", "-q", str(tree))
+        self.addCleanup(shutil.rmtree, tree, ignore_errors=True)
+        (tree / "only here.txt").write_text("ZZTA 4321 shares\n", encoding="utf-8")
+        bash = re.sub(r"^([A-Za-z]):", r"/\1", tree.as_posix())
+        for command in (f"git -C ../{tree.name} commit -F m", f"git -C '{bash}' commit -F m", f"cd ../{tree.name} && git commit -F m"):
+            with self.subTest(command):
+                self.assertIn("only here.txt:1", self._guard("Bash", command)["permissionDecisionReason"])
+        self.assertNotIn("PRIVATE", self._guard("Bash", "git commit -F m")["permissionDecisionReason"])
+        other = tempfile.mkdtemp()  # not this repository: its own settings must not run
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        self.assertIsNone(guard._checkout(Path(other), self.root))
+        # From a subfolder the whole checkout counts, and an unreadable path falls back to the hook's own folder.
+        (tree / "sub").mkdir()
+        for cwd, command in ((tree, "cd sub && git add -A && git commit -F m"), (tree / "sub", 'cd "$PWD" && git commit -F m')):
+            self.assertIn("only here.txt:1", guard.private_figure_warning(command, self.root, cwd))
+
+    def test_a_long_option_list_cannot_stall_the_guard(self):
+        started = time.perf_counter()
+        self._guard("Bash", "git " + "--ab " * 3000 + "x; git commit -m m")
+        self._guard("Bash", "git " + '-c "x=y" ' * 40 + "x")
+        self.assertLess(time.perf_counter() - started, 8)
 
     def test_it_stops_at_its_time_limit_and_the_prompt_still_appears(self):
         self._repo()

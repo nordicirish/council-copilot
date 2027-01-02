@@ -22,6 +22,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
@@ -168,11 +169,14 @@ class _Clock:
 
 
 def _git(root: Path, clock: _Clock, *args: str) -> str:
-    proc = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=str(root), stdin=subprocess.DEVNULL,
-                          capture_output=True, timeout=clock.left())
-    if proc.returncode != 0:
-        raise OSError(f"git {args[0]} failed")
-    return proc.stdout.decode("utf-8", errors="replace")  # not text mode, which would turn a lone CR into a new line
+    # Output goes to a file: after a timeout, Windows would otherwise wait for the pipes of git's own child process.
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=str(root), stdin=subprocess.DEVNULL,
+                              stdout=out, stderr=subprocess.DEVNULL, timeout=clock.left())
+        if proc.returncode != 0:
+            raise OSError(f"git {args[0]} failed")
+        out.seek(0)
+        return out.read().decode("utf-8", errors="replace")  # not text mode, which would turn a lone CR into a new line
 
 
 _DIFF = ("--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", f"--unified={TICKER_REACH}")

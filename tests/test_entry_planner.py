@@ -167,6 +167,7 @@ def _run(rows, bars_map=None, live_state=None, analytics=None, **kw):
     frames = bars_map or {"ACME": _bars([FLAT, (128, 133, 127, 132)], 10), "SPY": _bars([(500,) * 4], 10)}
     ls = live_state if live_state is not None else _live_state([_live_row()])
     ab = analytics if analytics is not None else _analytics()
+    kw.setdefault("sec_cache", {"tickers": {"ACME": {"cached_at": NOW_DT.timestamp(), "result": {"filings": []}}}})
     kw.setdefault("spy_gamma_fetched_at", NOW_DT.timestamp() - 60)
     kw.setdefault("spy_gamma_max_age_sec", fetch_stocks.GEX_REFRESH_TTL_SECONDS)
     with patch.object(ep, "get_nordea_level", return_value=kw.pop("nordea_level", 1)):
@@ -550,10 +551,29 @@ class TestUncheckedGates(unittest.TestCase):
 
     def test_missing_analytics_leaves_every_rule_unchecked(self):
         out = _run([], analytics={})
-        self.assertEqual([g["rule_id"] for g in out["context"]["unchecked_gates"]], ["ENH_72", "MANDATE_48", "A-3"])
+        self.assertEqual([g["rule_id"] for g in out["context"]["unchecked_gates"]], ["ENH_72", "MANDATE_48", "A-3", "ENH_47"])
+
+    def test_calendar_without_an_event_ahead_is_not_read_as_quiet(self):
+        for calendar in ({"shield_active": False, "next_event": None, "calendar_coverage_exhausted": True}, {}, None):
+            with self.subTest(calendar=calendar):
+                out = _run(_call_row(self.ROW), analytics={**_analytics(), "macro_calendar": calendar})
+                self.assertEqual(out["context"]["unchecked_gates"], [{"rule_id": "ENH_47", "missing_inputs": ["upcoming economic events"]}])
+                self.assertEqual(out["candidates"][0]["gate_overlay"]["status"], "CLEAR")
+                self.assertIn(f"{self.SENTENCE}: macro event cap.", out["candidates"][0]["plain_summary"])
+
+    def test_filings_that_were_not_checked_are_reported_for_that_stock_only(self):
+        old = {"cached_at": NOW_DT.timestamp() - 30 * 86400, "result": {"filings": []}}
+        for cache in ({}, {"tickers": {"OTHR": old}}, {"tickers": {"ACME": old}}):
+            with self.subTest(cache=cache):
+                out = _run(_call_row(self.ROW), sec_cache=cache)
+                self.assertEqual(out["context"]["unchecked_gates"], [])
+                self.assertEqual(out["candidates"][0]["gate_overlay"]["unchecked_gates"], ["ENH_117"])
+                self.assertEqual(out["candidates"][0]["gate_overlay"]["status"], "CLEAR")
+                self.assertIn(f"{self.SENTENCE}: SEC dilution check.", out["candidates"][0]["plain_summary"])
 
     def test_real_engine_output_for_a_feed_without_options_or_rates(self):
         import analytics_engine as ae
+        from macro_calendar import get_macro_calendar_status
 
         def row(sym, **kw):
             return {"ticker": sym, "price": 20.0, "price_validity": "VALID", "freshness": "CURRENT", **kw}
@@ -562,7 +582,7 @@ class TestUncheckedGates(unittest.TestCase):
             regime = ae.classify_regime([row("^VIX"), row("^VVIX"), row("SPY", dealer_posture=posture, net_gex_total=gex)], "OPEN")
             vetoes = {v["rule_id"] for v in ae.AnalyticsEngine._evaluate_global_vetoes(regime)}
             reading = ep.spy_gamma_reading(regime, 1000, 1800, 1060)
-            return [g["rule_id"] for g in ep._unchecked_gates(regime, ae.compute_new_buy_limits(rates, None), vetoes, reading["status"])]
+            return [g["rule_id"] for g in ep._unchecked_gates(regime, ae.compute_new_buy_limits(rates, None), vetoes, reading["status"], get_macro_calendar_status(NOW_DT))]
 
         self.assertEqual(unchecked("NEUTRAL", 0.0, None), ["MANDATE_48", "A-3"])
         self.assertEqual(unchecked("LONG_GAMMA", 1.2, {"state": "CALM"}), [])

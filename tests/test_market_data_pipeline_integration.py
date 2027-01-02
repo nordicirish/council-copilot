@@ -22,11 +22,14 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "python")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling test helpers
 
+import no_internet
 import background_intelligence as bi
 import fetch_stocks as fs
 
 
+setUpModule = no_internet.block
 NY_TZ = ZoneInfo("America/New_York")
 UTC_TZ = timezone.utc
 

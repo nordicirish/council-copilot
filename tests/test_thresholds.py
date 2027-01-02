@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(1, os.path.join(str(ROOT), "python"))
+sys.path.insert(0, os.path.join(str(ROOT), "python"))  # before the root, which only holds the web_server.py launcher
 
 import rules_integrity  # noqa: E402
 import thresholds  # noqa: E402

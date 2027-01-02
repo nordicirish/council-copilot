@@ -12,7 +12,9 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling test helpers
 
+import no_internet
 import fetch_stocks
 import web_server
 from tool_registry import execution_role_context
@@ -23,6 +25,9 @@ from persistence.service import (
     get_persistence_service,
     reset_persistence_service,
 )
+
+
+setUpModule = no_internet.block
 
 
 class MockRequest:

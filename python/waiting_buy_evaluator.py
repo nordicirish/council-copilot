@@ -25,7 +25,7 @@ try:
         _adjusted_bar_value,
         _bar_adj_ratio,
         _benchmark_return_pct,
-        _default_history_provider,
+        _lookup_cached_history,
         _entry_timestamp,
         _extract_action_from_entry,
         _extract_ticker_from_entry,
@@ -49,7 +49,7 @@ except ImportError:
         _adjusted_bar_value,
         _bar_adj_ratio,
         _benchmark_return_pct,
-        _default_history_provider,
+        _lookup_cached_history,
         _entry_timestamp,
         _extract_action_from_entry,
         _extract_ticker_from_entry,
@@ -354,7 +354,8 @@ def evaluate_waiting_buys(
     entries.sort(key=lambda e: _sort_key_utc(_entry_timestamp(e)))
     conflicted, _ = _simultaneous_conflicts(entries)
 
-    provider = history_provider or _default_history_provider
+    # Saved prices only, like the Entry Planner: a stock without them is reported as such, never downloaded.
+    provider = history_provider or _lookup_cached_history
     cache: Dict[str, Optional[Tuple[Any, List[date]]]] = {}
 
     def _bars(symbol: str) -> Optional[Tuple[Any, List[date]]]:

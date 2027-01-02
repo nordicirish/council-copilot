@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -95,8 +96,9 @@ ASK_CMD_PATTERNS: Tuple[Tuple["re.Pattern[str]", str], ...] = (
 
 # Wider than GIT_PREFIX: also inside braces or parentheses and after options, because it only decides whether to look.
 COMMIT_OR_PUSH_RE = re.compile(
-    r"\bgit(?:\.exe)?[\"']?((?:\s+-[Cc]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|\s+--?[\w-]+(?:=\S+)?)*)\s+(commit|push)\b", re.IGNORECASE)
+    r"\bgit(?:\.exe)?[\"']?((?:\s+-[Cc]\s+(?:\"[^\"]*\"|'[^']*'|[^\s\"']\S*)|\s+(?:--|-(?![-Cc]\s))\w[\w-]*(?:=\S+)?)*)\s+(commit|push)\b", re.IGNORECASE)
 GIT_DIR_OPTION_RE = re.compile(r"\s-C\s+(?:\"([^\"]*)\"|'([^']*)'|(\S+))")
+CHANGE_DIR_RE = re.compile(r"(?:^|[;&|({\n])\s*(?:cd|pushd|Set-Location|sl)\s+(?:\"([^\"\n]*)\"|'([^'\n]*)'|([^\s;&|)}]+))", re.IGNORECASE)
 FIGURE_CHECK_SECONDS = 5  # the hook itself is stopped after 10
 
 
@@ -211,9 +213,43 @@ def check_shell_command(raw_cmd: str) -> Tuple[str, str]:
     return "allow", ""
 
 
-def private_figure_warning(raw_cmd: str, repo_root: Path) -> str:
+def _checkout(directory: Path, repo_root: Path) -> Optional[Path]:
+    """Top folder of the checkout `directory` is in, or None unless it is this repository or one of its worktrees.
+
+    Other repositories are not scanned: `git diff` would run filters that their own settings name.
+    """
+    def ask(path: Path) -> Tuple[Path, Path]:
+        out = subprocess.run(["git", "rev-parse", "--git-common-dir", "--show-toplevel"], cwd=str(path), stdin=subprocess.DEVNULL,
+                             capture_output=True, encoding="utf-8", timeout=1, check=True).stdout.splitlines()
+        return (path / out[0]).resolve(), Path(out[1]).resolve()
+    try:
+        if directory == repo_root:
+            return repo_root
+        common, top = ask(directory)
+        return top if common == ask(repo_root)[0] else None
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def _commit_directory(command: str, git_call: "re.Match[str]", cwd: Path, repo_root: Path) -> Path:
+    """Where the git call runs: the hook's folder, then any `cd` before it, then its own -C options."""
+    target = cwd
+    for step in [*CHANGE_DIR_RE.finditer(command, 0, git_call.start()), *GIT_DIR_OPTION_RE.finditer(git_call.group(1))]:
+        named = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:/", next(filter(None, step.groups()), ""))  # Git Bash: /c/folder
+        target = target / named
+    for folder in (target, cwd):  # a path that cannot be read here, such as "$PWD", leaves the hook's folder
+        try:
+            found = _checkout(folder.resolve(), repo_root) if folder.is_dir() else None
+        except (OSError, ValueError):
+            found = None
+        if found:
+            return found
+    return repo_root
+
+
+def private_figure_warning(raw_cmd: str, repo_root: Path, cwd: Optional[Path] = None) -> str:
     """What a commit or push may reveal about the Owner's real holdings, or "" when nothing was found."""
-    calls = COMMIT_OR_PUSH_RE.findall(raw_cmd or "")
+    calls = list(COMMIT_OR_PUSH_RE.finditer(raw_cmd or ""))
     if not calls:
         return ""
     try:
@@ -221,11 +257,9 @@ def private_figure_warning(raw_cmd: str, repo_root: Path) -> str:
             sys.path.insert(0, str(Path(__file__).resolve().parent))
         import check_private_figures as figures
 
-        named = GIT_DIR_OPTION_RE.search(calls[0][0])
-        target = Path(next(filter(None, named.groups()), "")) if named else repo_root
         result = figures.scan(
-            target if target.is_absolute() and target.is_dir() else repo_root, message=raw_cmd,
-            push=any(verb.lower() == "push" for _, verb in calls), seconds=FIGURE_CHECK_SECONDS,
+            _commit_directory(raw_cmd, calls[0], cwd or repo_root, repo_root), message=raw_cmd,
+            push=any(verb.lower() == "push" for verb in (call.group(2) for call in calls)), seconds=FIGURE_CHECK_SECONDS,
             database=repo_root / figures.DB_REL if (repo_root / figures.DB_REL).is_file() else None,
         )
         lines = figures.describe(result)
@@ -234,8 +268,8 @@ def private_figure_warning(raw_cmd: str, repo_root: Path) -> str:
     return "PRIVATE FIGURES: " + "; ".join(lines) + ". Check before approving." if lines else ""
 
 
-def with_private_figure_warning(decision: str, reason: str, raw_cmd: str, repo_root: Path) -> Tuple[str, str]:
-    warning = "" if decision == "deny" else private_figure_warning(raw_cmd, repo_root)
+def with_private_figure_warning(decision: str, reason: str, raw_cmd: str, repo_root: Path, cwd: Path) -> Tuple[str, str]:
+    warning = "" if decision == "deny" else private_figure_warning(raw_cmd, repo_root, cwd)
     return ("ask", f"{warning} {reason}".strip()) if warning else (decision, reason)
 
 
@@ -254,11 +288,11 @@ def evaluate_pre_tool_guard(raw_stdin: str = "", repo_root: Optional[Path] = Non
         return format_pre_tool_decision(is_claude, decision, reason)
     if tool_name in SHELL_TOOL_NAMES:
         command = str(args.get("CommandLine") or args.get("command") or "")
-        decision, reason = with_private_figure_warning(*check_shell_command(command), command, root)
+        decision, reason = with_private_figure_warning(*check_shell_command(command), command, root, cwd)
         return format_pre_tool_decision(is_claude, decision, reason)
     if tool_name == "PowerShell":  # only the Council-instruction and private-figure checks apply here
         command = str(args.get("command") or "")
-        decision, reason = with_private_figure_warning(*check_instruction_shell_write(command), command, root)
+        decision, reason = with_private_figure_warning(*check_instruction_shell_write(command), command, root, cwd)
         return format_pre_tool_decision(is_claude, decision, reason)
     return format_pre_tool_decision(is_claude, "allow")
 
@@ -267,7 +301,8 @@ def main() -> int:
     raw = ""
     if not sys.stdin.isatty():
         try:
-            raw = sys.stdin.read()
+            # Bytes: without UTF-8 mode, Windows text input can fail on a curly quote, and the command would pass unread.
+            raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         except Exception:
             raw = ""
     print(json.dumps(evaluate_pre_tool_guard(raw_stdin=raw)))

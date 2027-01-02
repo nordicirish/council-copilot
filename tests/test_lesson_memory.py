@@ -150,9 +150,14 @@ class TestDocumentNormalization(unittest.TestCase):
         self.assertNotIn("2,359.80", out)
         self.assertNotIn("2,548.58", out)
 
+    def test_lessons_hide_account_amounts_and_keep_rule_text(self):
+        doc = build_documents([{"id": 1, "rule": "L-901: with NAV $250,000 a stop at $41.20 was too tight"}], [])[0]
+        self.assertEqual(doc["text"], "L-901: with NAV [balance redacted] a stop at $41.20 was too tight")
+        self.assertEqual(doc["rule_code"], "L-901")
+
     def test_decision_text_is_redacted_before_it_is_shortened(self):
         text = "x " * 742 + "NAV $250,000 today"  # the cut falls inside the amount
-        out = lesson_memory._clean_decision_text(text)
+        out = lesson_memory._clean_private_text(text)
         self.assertLessEqual(len(out), lesson_memory.DOC_TEXT_MAX_CHARS)
         self.assertNotRegex(out, r"\d")
 

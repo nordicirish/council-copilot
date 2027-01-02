@@ -184,6 +184,8 @@
         ENH_72: 'Volatility veto',
         MANDATE_48: 'SPY gamma veto',
         'A-3': 'Rates & credit cap',
+        ENH_47: 'Macro event cap',
+        ENH_117: 'SEC dilution check',
     });
 
     // Plain names of the buy rules the backend could not evaluate. No list means nothing was confirmed as checked.
@@ -511,7 +513,7 @@
         const evidence = [
             priced ? `${(QUOTE_MODE_META[c.quote_mode] || QUOTE_MODE_META.UNAVAILABLE).label} quote${_eopEt(q.observation_time) ? ` from ${_eopEt(q.observation_time)}` : ', time not available'}${q.freshness ? ` (${String(q.freshness).toLowerCase()})` : ''}.` : 'No usable quote right now.',
             `${c.split_factor == null ? 'Share splits since the call: not checked' : (Number(c.split_factor) !== 1 ? 'Prices are adjusted for a share split since the call' : 'No share split found since the call')}. ${sec}.`,
-            unchecked.length ? `Not checked, data unavailable: ${unchecked.join(', ')}.` : (gammaAge ? `${gammaAge}. Volatility and rates/credit checks had data.` : 'Volatility, SPY gamma and rates/credit checks had data.'),
+            unchecked.length ? `Not checked, data unavailable: ${unchecked.join(', ')}.` : (gammaAge ? `${gammaAge}. Volatility, rates/credit, economic calendar and SEC filing checks had data.` : 'Volatility, SPY gamma, rates/credit, economic calendar and SEC filing checks had data.'),
         ];
 
         return [

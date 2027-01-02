@@ -11,6 +11,19 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 ### Test fix: the sector rotation route test no longer touches real data (`tests/test_sector_rotation.py`)
 - It ran the real threshold reset, which would have discarded any pending sector rotation suggestion, and used the real alert list. Both now use temporary files, and the test checks that a reset clears a pending suggestion.
 
+### Fix: the Entry Planner no longer says "Rules clear" when filings or the calendar were not checked (`python/entry_planner.py`)
+- A stock with no recent saved SEC filing check, or an economic calendar with no event ahead, is now named as not checked. No block, cap or trade state changes.
+
+### Fix: the commit warning checks the right folder, and redaction covers more wordings (`scripts/hook_pre_tool_guard.py`, `python/balance_redaction.py`)
+- The private-figure warning follows `git -C`, `cd` and worktrees of this repository, and its time limit holds when git starts a child process. Long option lists can no longer stall the guard.
+- Redaction now covers net worth, position value, profit or loss, and amounts directly before "proceeds" or "cash". Saved trade lessons are redacted in the Council's search too (none holds an account amount today).
+
+### Test fix: no internet, any order (`tests/no_internet.py`)
+- Sixteen tests in eight files could try to reach Yahoo, Finnhub or Wikipedia. Outside connections are now refused in those files. `test_improvement_proposals` and `test_thresholds` no longer load the launcher `web_server.py` by mistake.
+
+### Fix: the waiting-buys card uses saved prices only (`python/waiting_buy_evaluator.py`)
+- It no longer downloads price history, so it cannot disagree with the Entry Planner. A stock the app is not tracking shows "No price history".
+
 ### Fix: more account amounts are hidden in Council text (`python/balance_redaction.py`)
 - The Human Assessment card and the Council's search of past decisions now also hide amounts such as "NAV $250,000", profit and loss, order proceeds, the dollar side of a euro amount, and values in stored JSON text.
 - Fewer stock prices are hidden by mistake, such as "liquidity pocket to VWAP ($41.20)". Free text has no certain answer, so an unusual wording can still be missed or hide a price. Order values written beside visible share counts, without a euro amount or account word, still show.

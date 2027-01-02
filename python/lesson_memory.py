@@ -46,7 +46,7 @@ except ImportError:  # pragma: no cover - package-mode import
     from python.balance_redaction import redact_balances
     from python.decision_backtester import backtest_decision_log, decision_key, scored_decisions
 
-INDEX_VERSION = 2  # raise when the indexed text changes: vectors are keyed by source entry, not by text
+INDEX_VERSION = 3  # raise when the indexed text changes: vectors are keyed by source entry, not by text
 DEFAULT_INDEX_PATH = os.path.join("cache", "lesson_memory_index.json")
 DEFAULT_CONTEXT_DIR = "context"
 DEFAULT_MODEL_ID = "BAAI/bge-small-en-v1.5"
@@ -59,7 +59,7 @@ MAX_RESULT_CHARS = 3000
 MAX_TOP_K = 10
 MAX_QUERY_CHARS = 400
 DOC_TEXT_MAX_CHARS = 1500
-DECISION_TEXT_SCAN_CHARS = 6000
+TEXT_SCAN_CHARS = 6000
 SNIPPET_MAX_CHARS = 420
 SNIPPET_MIN_CHARS = 90
 
@@ -156,7 +156,7 @@ def _lesson_docs(lessons: Sequence[Any]) -> List[Dict[str, Any]]:
             tickers = [t for t in (_norm_ticker(item.get("ticker")),) if t]
         else:
             rule_text, lesson_id, tickers = item, idx + 1, []
-        text = _clean_text(rule_text)
+        text = _clean_private_text(rule_text)
         if not text:
             continue
         lead = _LEAD_RULE_CODE_RE.match(str(rule_text or ""))
@@ -190,7 +190,7 @@ def _ticker_decision_docs(entries: Sequence[Any]) -> List[Dict[str, Any]]:
     """One document per scored recommendation logged from a Council reply (the SQLite row shape)."""
     docs: List[Dict[str, Any]] = []
     for entry in scored_decisions(list(entries))[0]:
-        text = _clean_decision_text(entry.get("transcript_text"))
+        text = _clean_private_text(entry.get("transcript_text"))
         if not entry.get("action_proposed") or not text:
             continue
         date, ticker, action = decision_key(entry)
@@ -208,9 +208,9 @@ def _ticker_decision_docs(entries: Sequence[Any]) -> List[Dict[str, Any]]:
     return docs
 
 
-def _clean_decision_text(raw: Any) -> str:
+def _clean_private_text(raw: Any) -> str:
     # Before shortening and removing markup, so an amount is never judged without the words around it.
-    return _clean_text(redact_balances(str(raw or "")[:DECISION_TEXT_SCAN_CHARS]))
+    return _clean_text(redact_balances(str(raw or "")[:TEXT_SCAN_CHARS]))
 
 
 def _decision_docs(entries: Sequence[Any]) -> List[Dict[str, Any]]:
@@ -236,7 +236,7 @@ def _decision_docs(entries: Sequence[Any]) -> List[Dict[str, Any]]:
                 f"{_norm_ticker(d.get('ticker')) or '?'} {str(d.get('trade_state') or '').strip()}".strip()
                 for d in decisions[:12]
             )
-            turn_text = _clean_decision_text(
+            turn_text = _clean_private_text(
                 f"{trigger} regime {regime}. decisions: {states}. {_debate_text(entry.get('council_debate'))}"
             )
             if turn_text:
@@ -258,7 +258,7 @@ def _decision_docs(entries: Sequence[Any]) -> List[Dict[str, Any]]:
                     continue
                 audit = d.get("scrutiny_audit")
                 audit_text = json.dumps(audit, default=str) if isinstance(audit, (dict, list)) else str(audit or "")
-                d_text = _clean_decision_text(
+                d_text = _clean_private_text(
                     f"{sym} {str(d.get('trade_state') or '').strip()} trigger {trigger} regime {regime}. {audit_text}"
                 )
                 docs.append({
@@ -276,7 +276,7 @@ def _decision_docs(entries: Sequence[Any]) -> List[Dict[str, Any]]:
                 })
         else:
             lesson = entry.get("lesson") or entry.get("text") or entry.get("note") or ""
-            text = _clean_decision_text(lesson)
+            text = _clean_private_text(lesson)
             if not text:
                 continue
             tickers: List[str] = []

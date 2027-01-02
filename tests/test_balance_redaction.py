@@ -27,7 +27,10 @@ class TestBalanceRedaction(unittest.TestCase):
             "cash GTC $5,000", "AVAILABLE $5,000", "TOTAL ASSETS $9,500", "cash above $640", "cash level $640", "cash is low ($640)",
             "cash raised $5,000", "cash offered $900", "cash $5,000-6,000", "\u20ac1,000-1,500 cash", "realized profit of $1,300",
             "unrealized loss -$700", "NAV 250k", "NAV (250,000)", "| NAV | 9,400 |", '{"cash_usd": 640}', '{"note": "ok\\nNAV $9,400"}',
-            "EUR 3,900 USD 4,212",
+            "EUR 3,900 USD 4,212", "Net worth $9,876", "Cash after the ACME trim: $5,000", "Cash EOD $5,000", "Cash in EUR at $640", "P&L YTD: $1,300", "NAV (est. $9,400)",
+            "P/L: -$700", "$900 realized P&L", "ACME position value $8,200", "Total value: $8,765", "Your holdings are worth $8,765", "Position value $3,456",
+            "Position size: $3,456", "Exposure: $3,456", "Unrealised loss of $1,234", "Profit of $1,234", "Realised P/L: $1,234", "Gain: +$1,234",
+            "a $1,234 profit", "Cash (EUR): 5,432.10", "Cash (settled): 5,432.10",
         ):
             with self.subTest(text):
                 out = redact_balances(text)
@@ -38,7 +41,7 @@ class TestBalanceRedaction(unittest.TestCase):
         for text in (
             "Zero unallocated cash (\u20ac1,000.00 / 1,080.00 USD)", "trims totaling ~$1,080 gross (\u20ac1,000)", "cash \u20ac1,000 ($1,080)",
             "Proof: ($1080.00 / 1.080000) = EUR 1000.00", "Proof: (1000.00 * 1.080000) = $1,080.00", "cash rose from $5,000 to $6,000",
-            "equity MV ($8,000.00 / $9,000.00)", "NAV fell to $9,400 from $9,800", "cash between $5,000 and $6,000",
+            "equity MV ($8,000.00 / $9,000.00)", "NAV fell to $9,400 from $9,800", "cash between $5,000 and $6,000", "Cash: $1,111 -> $5,432", "Cash: $1,111 \u2192 $5,432",
             "gross $1,080 (\u2248 \u20ac1,000)", "$1,080 (about \u20ac1,000)", "$1,080 (~\u20ac1,000)", "Cash after the trim is $5,000 and NAV is $9,400",
         ):
             with self.subTest(text):
@@ -50,7 +53,9 @@ class TestBalanceRedaction(unittest.TestCase):
             "do not deploy cash (watchlisted at $141.20)", "raise cash: sell 30 sh limit $41.20", "limit $41.20\u2013$41.60, stop $39",
             "cash is tight, ACME $41.20", "$0.50 cash dividend", "$300M working capital and $120M cash", "ACME equity offering priced at $41.20",
             "portfolio risk is high; ACME trades at $41.20", "NAV/share $41.20", "1.0800 EUR/USD", "at EURUSD 1.0800", "cash 12.50% of NAV",
-            "BTC $95,000", "$250,000 premium in calls", "GIANT spot $1,250.50", "risk 1% of NAV, invalidation $38.10", "5% of NAV at $41.20",
+            "BTC $95,000", "$250,000 premium in calls", "GIANT spot $1,250.50", "sell ACME $40 cash-secured put", "stop_loss: $118.00", "take_profit: $150", "reduce exposure below $38.10",
+            "hold cash for ACME entry $41.20", "position size * 0.50", "portfolio_total_value * 0.05", "NAV * 0.01", "raise cash if ACME loses $38.10", "use cash to add ACME below $41.20", "buy-side liquidity resting at $42.00",
+            "take profit $150", "cut exposure at $41.20 resistance", "exposure rises if $41.20 flip breaks", "stop loss $118", "a loss of $0.52 per share", "$150 profit target", "risk 1% of NAV, invalidation $38.10", "5% of NAV at $41.20",
             "P&L +12%, ACME now $41.20", "2% NAV: ACME pullback $41.20 to $42.00", "market cap $12,000,000,000", "gold $12,650", "Nasdaq $21,000",
             "hold cash until ACME reclaims $41.20", "raise cash: sell 30 sh at $41.20", "NAV risk aside, ACME carries an unused $40.5M shelf",
         ):
@@ -61,6 +66,9 @@ class TestBalanceRedaction(unittest.TestCase):
         out = redact_balances("TRIM ACME: sell 30 sh limit ~$41.20 (sweep $40.90 if unfilled; ~$1,236 / \u20ac1,144); cash then $5,000, stop $38.")
         self.assertEqual(out, f"TRIM ACME: sell 30 sh limit ~$41.20 (sweep $40.90 if unfilled; ~{REDACTED} / {REDACTED}); cash then {REDACTED}, stop $38.")
         self.assertEqual(redact_balances(out), out)
+        self.assertEqual(redact_balances("limit $41.20 net proceeds $1,236"), f"limit $41.20 net proceeds {REDACTED}")
+        self.assertEqual(redact_balances("Sell 30 sh for $1,236 proceeds, buy with $900 cash; NAV +3% to $9,400"),
+                         f"Sell 30 sh for {REDACTED} proceeds, buy with {REDACTED} cash; NAV +3% to {REDACTED}")
         self.assertEqual(redact_balances("(`60%` of NAV, `$9,400`)"), f"(`60%` of NAV, `{REDACTED}`)")
         for lead in ("limit $41.20\u2013$41.60 (front-run $42.00 \u2248 ", "gap above $42.00 \u2014 ", "sell into the gap at $42.00 ("):
             self.assertEqual(redact_balances(lead + "$1,236 / \u20ac1,144)"), f"{lead}{REDACTED} / {REDACTED})")

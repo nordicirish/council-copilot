@@ -5529,6 +5529,8 @@ async function main() {
             ['ENH_72', ['VIX', 'VVIX'], 'Volatility veto not checked (VIX and VVIX unavailable)', 'Volatility veto'],
             ['MANDATE_48', ['SPY options data'], 'SPY gamma veto not checked (SPY options data unavailable)', 'SPY gamma veto'],
             ['A-3', ['rates and credit data'], 'Rates & credit cap not checked (rates and credit data unavailable)', 'Rates & credit cap'],
+            ['ENH_47', ['upcoming economic events'], 'Macro event cap not checked (upcoming economic events unavailable)', 'Macro event cap'],
+            ['ENH_117', ['SEC filings'], 'SEC dilution check not checked (SEC filings unavailable)', 'SEC dilution check'],
             ['FUTURE_1', ['<img src=x>'], 'Another entry rule not checked (<img src=x> unavailable)', 'Another entry rule'],
             [null, null, 'Entry rules not checked (data unavailable)', 'Entry rules'],
         ];
@@ -5646,7 +5648,7 @@ async function main() {
         const p = eop.payload();
         const facts = () => eop.of('ACME').querySelector('.eop-guide > li:last-child').textContent;
         eop.render(p);
-        assert(facts().includes('Volatility, SPY gamma and rates/credit checks had data.'));
+        assert(facts().includes('Volatility, SPY gamma, rates/credit, economic calendar and SEC filing checks had data.'));
         p.context.spy_gamma_reading = { status: 'OLD', as_of_utc: '2026-12-30T20:40:00Z' }; // the freeze fired, so nothing is listed as unchecked
         eop.render(p);
         assert(facts().includes('SPY gamma reading is old (fetched 30 Dec 2026, 15:40 ET)') && !facts().includes('SPY gamma and rates'), facts());

@@ -12,13 +12,18 @@ from fastapi.testclient import TestClient
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling test helpers
 
+import no_internet
 import decision_backtester  # noqa: E402
 import web_server  # noqa: E402
 from alert_monitor import AlertMonitor  # noqa: E402
 from analytics_engine import AnalyticsEngine  # noqa: E402
 from decision_backtester import backtest_decision_log, extract_chat_recommendations  # noqa: E402
 from sec_edgar import fetch_recent_sec_filings  # noqa: E402
+
+
+setUpModule = no_internet.block
 
 
 def _gem_session_headers():

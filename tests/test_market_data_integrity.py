@@ -26,7 +26,9 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling test helpers
 
+import no_internet
 import fetch_stocks
 from fetch_stocks import (
     classify_market_numeric,
@@ -48,6 +50,9 @@ from fetch_stocks import (
 )
 from web_server import assemble_slim_tickers
 import tools
+
+
+setUpModule = no_internet.block
 
 
 class TestMarketDataIntegrity(unittest.TestCase):

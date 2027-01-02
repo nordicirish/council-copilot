@@ -241,7 +241,7 @@ def main() -> int:
     raw = ""
     if not sys.stdin.isatty():
         try:
-            raw = sys.stdin.read()
+            raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         except Exception:
             raw = ""
     decision = evaluate_stop_hook(raw_stdin=raw)
