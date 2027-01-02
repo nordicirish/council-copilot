@@ -5118,6 +5118,8 @@ async function main() {
             avg_directional_mae_pct: -2.4,
             return_distribution: { median_net_directional_5d_pct: -0.4, p10_net_directional_5d_pct: -4.2, p90_net_directional_5d_pct: 3.9, worst_net_directional_5d_pct: -7.1, best_net_directional_5d_pct: 6.3 },
             statistical_summary: { effective_independent_count: 1, overlapping_window_clusters: 1, hit_rate_ci95_pct: null },
+            stock_day_summary: { call_count: 25, stock_day_count: 12, hit_rate_pct: 34.7, avg_net_directional_ret_5d_pct: -2.51, avg_directional_vs_spy_5d_pct: -2.22 },
+            call_timing: { scored_count: 7, stock_day_summary: { stock_day_count: 5, hit_rate_pct: 40, avg_directional_move_pct: 0.61 }, trade_calls: { count: 3, covers_costs_count: 1 } },
             friction_model: { us_round_trip_pct: 0.28, excludes_min_fee_floor: true },
         });
         const btBody2 = window.document.getElementById('research-decision-backtest-body');
@@ -5130,6 +5132,16 @@ async function main() {
             assert(txt.includes('Small independent sample (Neff=1'), `expected Neff=1 caution outside details: ${txt}`);
             assert(txt.includes('Avg MFE') && txt.includes('+3.10%') && txt.includes('P10 / P90') && txt.includes('-4.20% / +3.90%'), `expected distribution strip: ${txt}`);
             assert(btJumpBtn && researchShown, 'expected Research jump button to open Research view');
+        });
+
+        check('Decision Backtest headline weighs stocks equally per day and shows same-day timing', () => {
+            const txt = btBody2 ? btBody2.textContent : '';
+            assert(txt.includes('25 / 30 · 12 stock-days'), `expected both counts: ${txt}`);
+            assert(txt.includes('34.7%') && txt.includes('-2.51%') && !txt.includes('48.0%'), `expected stock-day figures as the headline: ${txt}`);
+            const timing = window.document.getElementById('backtest-call-timing');
+            const line = timing ? timing.textContent : '';
+            assert(line.includes('40.0% moved the right way') && line.includes('7 calls over 5 stock-days'), line);
+            assert(line.includes('1 of 3 buy/sell calls covered trading costs'), line);
         });
 
         // F-14: Stock Inspector cleaned SEC snippet, filing date, EDGAR link & gamma_flip

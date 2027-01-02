@@ -18,6 +18,10 @@ bars to quantify:
        close across identical start and end trading dates so intraday entry
        prices never skew benchmark alpha.
 
+Every change of call is scored at its own time and price: SELL, BUY, SELL in one day is three calls
+(`dedupe_decision_entries`). `call_timing` scores each from its price until the Council changed the call,
+or the close. `stock_day_summary` gives each stock the same weight per day however often its call changed.
+
 A decision is scored only once five full sessions have closed after its anchor
 session and both the stock and SPY have final bars on the required exact dates.
 """
@@ -32,7 +36,7 @@ import math
 import re
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import AbstractSet, Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 BENCHMARK_TICKER = "SPY"
@@ -56,6 +60,7 @@ _EVALUATION_METHODOLOGY: Dict[str, Any] = {
     "directional_excursion_policy": "defensive_actions_invert_mfe_mae_so_upside_is_adverse",
     "recommendation_scoring_scope": "non_alert_council_calls_except_watch_unresolved_do_not_buy_and_buys_not_immediate_regardless_of_sa",
     "limit_buy_scoring_scope": "only_when_quote_was_inside_limit_at_decision_time_later_fills_not_tested",
+    "same_day_change_scope": "every_change_of_call_with_a_saved_price_else_first_of_each_action_per_day",
     "agreement_score_interpretation": "consensus_strength_not_probability_of_success",
     "uncertainty_methodology": "cluster_weighted_hoeffding_95_conditional_on_disjoint_cluster_independence",
     "uncertainty_limitation": "non_overlapping_windows_do_not_prove_independence_macro_autocorrelation_may_persist",
@@ -159,6 +164,11 @@ except ImportError:
         YAHOO_THROTTLE = None
         def is_rate_limit_error(_exc: Any) -> bool:
             return False
+
+try:
+    from market_timing import session_close_et
+except ImportError:  # pragma: no cover - package-mode import
+    from python.market_timing import session_close_et
 
 try:
     from sector_rotation import ROTATION_SIGNAL_BUCKETS
@@ -1034,15 +1044,25 @@ def _simultaneous_conflicts(entries: List[Dict[str, Any]]) -> Tuple[set, List[Di
     return excluded_ids, conflicts
 
 
+def _logged_price_raw(entry: Dict[str, Any]) -> Any:
+    """The decision-time price as stored, or None when none was saved."""
+    votes = entry.get("votes") if isinstance(entry.get("votes"), dict) else {}
+    candidates = (entry.get("price"), entry.get("price_at_eval"), entry.get("entry_price"), votes.get("price"))
+    return next((v for v in candidates if v is not None and v != ""), None)
+
+
 def dedupe_decision_entries(
     entries: List[Dict[str, Any]],
+    change_ids: AbstractSet[int] = frozenset(),
 ) -> Tuple[List[Dict[str, Any]], int, List[Dict[str, Any]]]:
     """Amendment A-1 backtest hygiene, applied to oldest-first entries before scoring.
 
     1. Simultaneous conflicts: entries for one ticker from the same session (same session_id, or the
        same timestamp when no session_id) that point in opposite directions (e.g. HOLD + TRIM) are
        excluded, since one reply cannot be scored as both right and wrong.
-    2. Duplicates: one entry per (date, ticker, action) is kept (the earliest).
+    2. Duplicates: one entry per (date, ticker, action) is kept (the earliest). A call that returns to
+       an earlier action (SELL, BUY, SELL) is also kept when its id() is in `change_ids` and its own price was
+       saved. Without a price it would only repeat the earlier score.
 
     Returns (kept_entries, duplicates_removed, conflicting_sessions). Entries without a ticker pass
     through untouched (they are skipped during scoring anyway).
@@ -1056,9 +1076,9 @@ def dedupe_decision_entries(
             continue
         ticker = _extract_ticker_from_entry(e)
         if ticker:
-            dt = _parse_entry_datetime_ny(e.get("date") or e.get("timestamp") or e.get("timestamp_utc"))
+            dt = _parse_entry_datetime_ny(_entry_timestamp(e))
             key = (dt.date().isoformat() if dt else "", ticker, _extract_action_from_entry(e))
-            if key in seen:
+            if key in seen and not (id(e) in change_ids and _logged_price_raw(e) is not None):
                 duplicates += 1
                 continue
             seen.add(key)
@@ -1107,6 +1127,12 @@ def _parse_entry_date_ny(raw_date: Any) -> Optional[datetime]:
 
 def _entry_timestamp(entry: Dict[str, Any]) -> Any:
     return entry.get("date") or entry.get("timestamp") or entry.get("timestamp_utc")
+
+
+def _has_clock_time(entry: Dict[str, Any]) -> bool:
+    """Whether the row says when in the day the call was made. A bare date cannot order two calls."""
+    raw = str(_entry_timestamp(entry) or "").strip()
+    return _parse_entry_datetime_ny(raw) is not None and not _DATE_ONLY_RE.match(raw)
 
 
 def _entry_agreement_score_with_status(entry: Dict[str, Any]) -> Tuple[Optional[float], str]:
@@ -1821,7 +1847,7 @@ def _max_non_overlapping_interval_count(intervals: List[Tuple[str, str]]) -> int
 
 
 def _disjoint_market_window_clusters(
-    items: List[Tuple[str, str, int]],
+    items: List[Tuple[str, str, float]],
 ) -> List[Tuple[int, float]]:
     """Partition `(start_date, end_date, hit_int)` records into disjoint market-window clusters.
 
@@ -1844,15 +1870,15 @@ def _disjoint_market_window_clusters(
             if e_date > cur_end:
                 cur_end = e_date
         else:
-            clusters.append((cur_size, float(cur_hits) / float(cur_size)))
+            clusters.append((cur_size, min(1.0, float(cur_hits) / float(cur_size))))
             cur_end = e_date
             cur_size = 1
             cur_hits = hit_int
-    clusters.append((cur_size, float(cur_hits) / float(cur_size)))
+    clusters.append((cur_size, min(1.0, float(cur_hits) / float(cur_size))))
     return clusters
 
 
-def _effective_independent_stats(evaluated: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _effective_independent_stats(evaluated: List[Dict[str, Any]], by_stock_day: bool = False) -> Dict[str, Any]:
     """Quantify cross-ticker and same-ticker market-window overlap and cluster-weighted Hoeffding uncertainty.
 
     - Partitions all evaluated recommendations across all tickers into strictly non-overlapping
@@ -1865,6 +1891,8 @@ def _effective_independent_stats(evaluated: List[Dict[str, Any]]) -> Dict[str, A
       independence; persistent market-wide or macroeconomic autocorrelation may remain across
       disjoint windows.
     - When `G < 2`, marks `hit_rate_ci95_pct` as `None` with an explicit unavailability reason.
+    - With `by_stock_day`, all calls on one ticker and day count as one observation (their mean hit), so a
+      stock whose call changed often does not add evidence.
     - Strictly deterministic and independent of input row order.
     """
     n = len(evaluated)
@@ -1889,7 +1917,8 @@ def _effective_independent_stats(evaluated: List[Dict[str, Any]]) -> Dict[str, A
         }
 
     all_intervals: List[Tuple[str, str]] = []
-    cluster_items: List[Tuple[str, str, int]] = []
+    cluster_items: List[Tuple[str, str, float]] = []
+    stock_day_hits: Dict[Tuple[str, str, str, str], List[int]] = {}
     by_ticker: Dict[str, List[Tuple[str, str]]] = {}
     distinct_decision_dates: set = set()
     distinct_session_dates: set = set()
@@ -1908,9 +1937,13 @@ def _effective_independent_stats(evaluated: List[Dict[str, Any]]) -> Dict[str, A
         interval = (s_date, e_date)
         hit_int = 1 if e.get("hit") else 0
         all_intervals.append(interval)
-        cluster_items.append((s_date, e_date, hit_int))
+        if by_stock_day:
+            stock_day_hits.setdefault((tk, d_date, s_date, e_date), []).append(hit_int)
+        else:
+            cluster_items.append((s_date, e_date, hit_int))
         by_ticker.setdefault(tk, []).append(interval)
 
+    cluster_items.extend((s, e, sum(hits) / len(hits)) for (_, _, s, e), hits in sorted(stock_day_hits.items()))
     clusters = _disjoint_market_window_clusters(cluster_items)
     cluster_sizes = [m_g for m_g, _ in clusters]
     cluster_count = len(clusters)
@@ -1918,7 +1951,7 @@ def _effective_independent_stats(evaluated: List[Dict[str, Any]]) -> Dict[str, A
     same_ticker_non_overlap = sum(_max_non_overlapping_interval_count(ws) for ws in by_ticker.values())
 
     sum_sq = sum(m * m for m in cluster_sizes)
-    kish_effective_n = (float(n * n) / float(sum_sq)) if sum_sq > 0 else 0.0
+    kish_effective_n = (float(sum(cluster_sizes) ** 2) / float(sum_sq)) if sum_sq > 0 else 0.0
     eff_rounded = round(kish_effective_n, 2)
     effective_n_out: Any = int(round(eff_rounded)) if abs(eff_rounded - round(eff_rounded)) < 1e-9 else eff_rounded
 
@@ -2355,20 +2388,66 @@ def _split_scorable(entries: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]]
     return scorable, counts
 
 
-def scored_decisions(decision_log: Any) -> Tuple[List[Dict[str, Any]], int, int, List[Dict[str, Any]]]:
+class _CallChange(NamedTuple):
+    """A moment when the Council's call on a ticker changed."""
+    at: datetime
+    label: str
+    rows: List[Dict[str, Any]]  # everything said at that moment
+    calls: List[Dict[str, Any]]  # the scorable calls in it; empty for WATCH, waiting buys and the like
+
+
+def _call_changes(entries: List[Dict[str, Any]]) -> Dict[Tuple[date, str], List[_CallChange]]:
+    """Each change of call per New York day and ticker, oldest first, from oldest-first council rows.
+
+    Uses every row with a clock time, before duplicates and unscored rows are removed, because those also end
+    the call before them. Rows saved at one instant are one reply; its scorable calls say what the call was.
+    A reply that contradicts itself ends the current call only when that call is not one of its actions.
+    """
+    scorable, _ = _split_scorable(entries)
+    scorable_ids = {id(e) for e in scorable}
+    conflicted, _ = _simultaneous_conflicts(scorable)
+    moments: Dict[Tuple[date, str], Dict[datetime, List[Dict[str, Any]]]] = {}
+    for e in entries:
+        ticker, at = _extract_ticker_from_entry(e), _parse_entry_datetime_ny(_entry_timestamp(e))
+        if ticker and at is not None and _has_clock_time(e):
+            moments.setdefault((at.date(), ticker), {}).setdefault(at.astimezone(timezone.utc), []).append(e)
+    out: Dict[Tuple[date, str], List[_CallChange]] = {}
+    for key, by_time in moments.items():
+        changes: List[_CallChange] = []
+        for instant, rows in by_time.items():
+            calls = [e for e in rows if id(e) in scorable_ids]
+            if any(id(e) in conflicted for e in calls):
+                if changes and changes[-1].label in {_extract_action_from_entry(e) for e in calls}:
+                    continue
+                label, calls = "CONFLICTING", []
+            elif calls:
+                label = "/".join(sorted({_extract_action_from_entry(e) for e in calls}))
+            else:
+                label = "/".join(sorted({(unscored_record_class(e) or "waiting_buy").upper() for e in rows}))
+            if not changes or changes[-1].label != label:
+                changes.append(_CallChange(instant.astimezone(_NY_TZ), label, rows, calls))
+        out[key] = changes
+    return out
+
+
+def scored_decisions(decision_log: Any, keep_changes: bool = False) -> Tuple[List[Dict[str, Any]], int, int, List[Dict[str, Any]]]:
     """Council recommendations eligible for scoring, oldest first: (entries, total_logged, duplicates_removed, conflicts).
 
     Includes non-alert Council calls with or without an agreement score (S_A). WATCH, unresolved and
     negated-buy rows and buys that were not immediate are left out (see `_split_scorable`). Alert Sentinel rows are
-    excluded and remain isolated in `backtest_alert_log()`.
+    excluded and remain isolated in `backtest_alert_log()`. `keep_changes` also keeps calls that return to an earlier action
+    (see `dedupe_decision_entries`).
     """
     raw_list = list(decision_log) if isinstance(decision_log, list) else []
     entries = [e for e in _flatten_decision_entries(raw_list) if not _is_alert_decision_entry(e)]
     # Adapters differ in order (SQLite lists newest-first); sort oldest-first by UTC instant.
     entries.sort(key=lambda e: _sort_key_utc(_entry_timestamp(e)))
+    change_ids = {
+        id(e) for changes in _call_changes(entries).values() for change in changes for e in change.calls
+    } if keep_changes else frozenset()
     entries, _ = _split_scorable(entries)
     # Amendment A-1: drop repeats and simultaneous HOLD/TRIM conflicts, so repeats do not inflate the sample.
-    kept, duplicates, conflicts = dedupe_decision_entries(entries)
+    kept, duplicates, conflicts = dedupe_decision_entries(entries, change_ids)
     return kept, len(entries), duplicates, conflicts
 
 
@@ -2376,6 +2455,171 @@ def decision_key(entry: Dict[str, Any]) -> Tuple[str, str, str]:
     """(ny_date, ticker, action): what identifies a decision once deduped."""
     dt = _parse_entry_datetime_ny(_entry_timestamp(entry))
     return dt.date().isoformat() if dt else "", _extract_ticker_from_entry(entry), _extract_action_from_entry(entry)
+
+
+def _stock_day_summary(rows: Sequence[Dict[str, Any]], averages: Sequence[str]) -> Dict[str, Any]:
+    """Hit rate and averages with the same weight for each ticker and day, however many calls it had."""
+    days: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for r in rows:
+        days.setdefault((r["date"], r["ticker"]), []).append(r)
+
+    def _mean(key: str) -> Optional[float]:
+        if not days:
+            return None
+        return sum(sum(float(r[key]) for r in calls) / len(calls) for calls in days.values()) / len(days)
+
+    hit_rate = _mean("hit")
+    out: Dict[str, Any] = {
+        "call_count": len(rows),
+        "stock_day_count": len(days),
+        "hit_rate_pct": round(hit_rate * 100.0, 1) if hit_rate is not None else None,
+    }
+    for key in averages:
+        value = _mean(key)
+        out[f"avg_{key}"] = round(value, 2) if value is not None else None
+    return out
+
+
+def _untimed_call_reason(entry: Dict[str, Any], action: str, price: float) -> Optional[str]:
+    """Why a call did not ask for something at once (so its price is not its start), or None when it did."""
+    if action in ("HOLD", "AVOID"):
+        return None
+    if action not in BUY_SIDE_ACTIONS and action not in SELL_SIDE_ACTIONS:
+        return "terms_unclear"
+    votes = entry.get("votes") if isinstance(entry.get("votes"), dict) else {}
+    condition, state = votes.get("price_condition"), votes.get("trigger_state")
+    if condition is None:  # saved before the terms were: read them from the saved bullet
+        _, found, body = str(entry.get("transcript_text") or "").partition(_extract_ticker_from_entry(entry))
+        if not found:
+            return "terms_unclear"
+        terms = {"action": action, **_read_price_terms(action, body)}
+        condition, state = terms.get("price_condition"), evaluate_price_condition(terms, price)
+    if condition == "UNCONDITIONAL":
+        return None
+    if condition == "LIMIT":
+        return None if state == "CONDITION_MET" else "limit_not_met"
+    return "conditional" if condition == "CONDITIONAL" else "terms_unclear"
+
+
+def _usable_call_price(entry: Dict[str, Any], day: date) -> Optional[float]:
+    """The saved decision-time price, only when the quote was valid, current and observed that day."""
+    price = _safe_float(_logged_price_raw(entry))
+    if price is None or price <= 0:
+        return None
+    prov = _extract_spot_provenance(entry, entry.get("votes") if isinstance(entry.get("votes"), dict) else {})
+    observed = _parse_strict_aware_utc(prov["price_observed_at"])
+    if (
+        str(prov["price_validity"] or "").strip().upper() != _VALID_PRICE_VALIDITY
+        or str(prov["price_freshness"] or "").strip().upper() not in _ACTIONABLE_FRESHNESS
+        or observed is None
+        or observed.astimezone(_NY_TZ).date() != day
+    ):
+        return None
+    return price
+
+
+def _call_timing(
+    changes_by_day: Dict[Tuple[date, str], List[_CallChange]],
+    final_bars: Callable[[str], Optional[Tuple[Any, List[date]]]],
+    friction_pct: Callable[[Dict[str, Any], str], float],
+    limit: int,
+) -> Dict[str, Any]:
+    """What each call's price did until the Council changed that call, or until the regular close.
+
+    `changes_by_day` comes from `_call_changes`. A call is left out, and counted in `not_scored`, when its
+    price or the price that ends it is unknown, or when it waited for a condition.
+    Costs apply only to calls that ask for a trade.
+    """
+    timed = [
+        (change.at, ticker, e, changes[i + 1] if i + 1 < len(changes) else None)
+        for (_, ticker), changes in changes_by_day.items() for i, change in enumerate(changes) for e in change.calls
+    ]
+    timed.sort(key=lambda row: (_sort_key_utc(_entry_timestamp(row[2])), row[1]), reverse=True)
+
+    not_scored: Dict[str, int] = dict.fromkeys((
+        "no_saved_price", "price_not_current", "conditional", "limit_not_met", "terms_unclear", "after_close",
+        "next_price_not_current", "close_not_known", "price_basis_mismatch",
+    ), 0)
+    rows: List[Dict[str, Any]] = []
+    unexamined = 0
+    for idx, (at, ticker, e, following) in enumerate(timed):
+        if len(rows) >= limit:
+            unexamined = len(timed) - idx
+            break
+        day, action = at.date(), _extract_action_from_entry(e)
+        start = _usable_call_price(e, day)
+        if start is None:
+            not_scored["no_saved_price" if _logged_price_raw(e) is None else "price_not_current"] += 1
+            continue
+        reason = _untimed_call_reason(e, action, start)
+        if reason:
+            not_scored[reason] += 1
+            continue
+        close_at = session_close_et(day)
+        if at.time() >= close_at:
+            not_scored["after_close"] += 1
+            continue
+        if following is not None and following.at.time() < close_at:
+            end = next((p for p in (_usable_call_price(row, day) for row in following.rows) if p is not None), None)
+            ended_by, ended_at = following.label, following.at.strftime("%H:%M")
+            if end is None:
+                not_scored["next_price_not_current"] += 1
+                continue
+            move = (end - start) / start * 100.0
+        else:
+            ended_by, ended_at = "CLOSE", close_at.strftime("%H:%M")
+            bars = final_bars(ticker)
+            pos = bisect_left(bars[1], day) if bars is not None else 0
+            if bars is None or pos >= len(bars[1]) or bars[1][pos] != day:
+                not_scored["close_not_known"] += 1
+                continue
+            adjusted_start = start * _bar_adj_ratio(bars[0], pos)
+            adjusted_close = _adjusted_bar_value(bars[0], pos, "Close")
+            if not adjusted_close or adjusted_start <= 0:
+                not_scored["close_not_known"] += 1
+                continue
+            if _is_price_basis_mismatch(bars[0], pos, adjusted_start):
+                not_scored["price_basis_mismatch"] += 1
+                continue
+            move = (adjusted_close - adjusted_start) / adjusted_start * 100.0
+        directional = -move if action in DEFENSIVE_ACTIONS else move
+        is_trade = action in BUY_SIDE_ACTIONS or action in SELL_SIDE_ACTIONS
+        net = directional - friction_pct(e, action)
+        rows.append({
+            "date": day.isoformat(),
+            "ticker": ticker,
+            "action": action,
+            "called_at_et": at.strftime("%H:%M"),
+            "ended_at_et": ended_at,
+            "ended_by": ended_by,
+            "price": round(start, 4),
+            "move_pct": round(move, 2),
+            "directional_move_pct": round(directional, 2),
+            "net_directional_move_pct": round(net, 2),
+            "hit": directional > 0.0,
+            "covers_costs": net > 0.0 if is_trade else None,
+        })
+    rows.reverse()
+    averages = ("directional_move_pct", "net_directional_move_pct")
+    trades = [r for r in rows if r["covers_costs"] is not None]
+    return {
+        "basis": "price_at_call_until_next_change_of_call_or_regular_close",
+        "scored_count": len(rows),
+        "hit_rate_pct": round(sum(r["hit"] for r in rows) / len(rows) * 100.0, 1) if rows else None,
+        "stock_day_summary": _stock_day_summary(rows, averages),
+        "trade_calls": {
+            "count": len(trades),
+            "covers_costs_count": sum(bool(r["covers_costs"]) for r in trades),
+        },
+        "by_action": {
+            act: _stock_day_summary([r for r in rows if r["action"] == act], averages)
+            for act in sorted({r["action"] for r in rows})
+        },
+        "calls_with_clock_time": len(timed),
+        "not_scored": not_scored,
+        "unexamined_due_to_limit": unexamined,
+        "entries": rows,
+    }
 
 
 def backtest_decision_log(
@@ -2406,9 +2650,11 @@ def backtest_decision_log(
     )
     all_flattened = _flatten_decision_entries(raw_list)
     alert_rows_isolated = sum(1 for e in all_flattened if _is_alert_decision_entry(e))
-    council_logged_entries, isolated_not_scored = _split_scorable(
-        [e for e in all_flattened if not _is_alert_decision_entry(e)]
+    council_rows = sorted(
+        (e for e in all_flattened if not _is_alert_decision_entry(e)),
+        key=lambda e: _sort_key_utc(_entry_timestamp(e)),
     )
+    council_logged_entries, isolated_not_scored = _split_scorable(council_rows)
 
     logged_with_valid_sa = 0
     logged_missing_sa = 0
@@ -2428,7 +2674,15 @@ def backtest_decision_log(
         if ev_st == "UNAVAILABLE" and _predates_market_evidence_capture(e):
             logged_unavailable_before_capture += 1
 
-    entries_list, total_logged, duplicates_removed, conflicting_sessions = scored_decisions(raw_list)
+    entries_list, total_logged, duplicates_removed, conflicting_sessions = scored_decisions(raw_list, keep_changes=True)
+    # Calls that return to an action already given that day (the second SELL of SELL, BUY, SELL).
+    seen_keys: set = set()
+    returning_calls: set = set()
+    for e in entries_list:
+        key = decision_key(e)
+        if key in seen_keys:
+            returning_calls.add(id(e))
+        seen_keys.add(key)
     provider = history_provider or _default_history_provider
 
     bars_by_symbol: Dict[str, Optional[Tuple[Any, List[date]]]] = {}
@@ -2437,6 +2691,11 @@ def backtest_decision_log(
         if symbol not in bars_by_symbol:
             bars_by_symbol[symbol] = _final_bars(provider(symbol))
         return bars_by_symbol[symbol]
+
+    def _row_notional(entry: Dict[str, Any]) -> Optional[Decimal]:
+        entry_votes = entry.get("votes") if isinstance(entry.get("votes"), dict) else {}
+        raw = entry_votes.get("notional_eur") if "notional_eur" in entry_votes else entry.get("notional_eur")
+        return _parse_positive_decimal(raw) or default_notional_dec
 
     evaluated: List[Dict[str, Any]] = []
     by_action: Dict[str, Dict[str, Any]] = {}
@@ -2484,13 +2743,7 @@ def backtest_decision_log(
         decision_date = target_dt.date()
 
         votes = item.get("votes") if isinstance(item.get("votes"), dict) else {}
-        raw_price_candidates = (
-            item.get("price"),
-            item.get("price_at_eval"),
-            item.get("entry_price"),
-            votes.get("price"),
-        )
-        explicit_price_raw = next((v for v in raw_price_candidates if v is not None and v != ""), None)
+        explicit_price_raw = _logged_price_raw(item)
         if explicit_price_raw is not None:
             logged_price = _safe_float(explicit_price_raw)
             if logged_price is None or logged_price <= 0:
@@ -2502,9 +2755,7 @@ def backtest_decision_log(
         logged_spy_price = _safe_float(
             item.get("spy_price") or item.get("benchmark_price") or votes.get("spy_price") or votes.get("benchmark_price")
         )
-        row_notional = _parse_positive_decimal(
-            votes.get("notional_eur") if "notional_eur" in votes else item.get("notional_eur")
-        ) or default_notional_dec
+        row_notional = _row_notional(item)
         action = _extract_action_from_entry(item)
         spy_bars_checked = True
         status, metrics = _evaluate_entry_window(
@@ -2557,6 +2808,8 @@ def backtest_decision_log(
             "agreement_score_sa": sa_score,
             "agreement_score_status": sa_status,
             "market_evidence_status": ev_status,
+            "called_at_et": target_dt.strftime("%H:%M") if _has_clock_time(item) else None,
+            "returns_to_earlier_call": id(item) in returning_calls,
             **metrics,
         }
         evaluated.append(row_res)
@@ -2617,7 +2870,7 @@ def backtest_decision_log(
     n = len(evaluated)
 
     def _subgroup_uncertainty(entries_sub: List[Dict[str, Any]]) -> Dict[str, Any]:
-        st = _effective_independent_stats(entries_sub)
+        st = _effective_independent_stats(entries_sub, by_stock_day=True)
         return {
             "effective_independent_count": st["effective_independent_count"],
             "overlapping_window_clusters": st["overlapping_window_clusters"],
@@ -2627,12 +2880,14 @@ def backtest_decision_log(
             "hit_rate_ci95_unavailable_reason": st["hit_rate_ci95_unavailable_reason"],
         }
 
+    stock_day_averages = ("net_directional_ret_5d_pct", "directional_vs_spy_5d_pct")
     by_action_summary = {
         act: {
             "direction": b["direction"],
             "action_class": recommendation_class(act),
             "count": b["count"],
             "hit_rate_pct": round((b["hits"] / b["count"]) * 100.0, 1),
+            "stock_day_summary": _stock_day_summary(b["entries"], stock_day_averages),
             **_subgroup_uncertainty(b["entries"]),
             "avg_ret_5d_pct": round(b["sum_5d_pct"] / b["count"], 2),
             "avg_gross_directional_ret_5d_pct": round(b["sum_gross_dir_5d_pct"] / b["count"], 2),
@@ -2649,6 +2904,7 @@ def backtest_decision_log(
         reg: {
             "count": b["count"],
             "hit_rate_pct": round((b["hits"] / b["count"]) * 100.0, 1),
+            "stock_day_summary": _stock_day_summary(b["entries"], stock_day_averages),
             **_subgroup_uncertainty(b["entries"]),
             "avg_gross_directional_ret_5d_pct": round(b["sum_gross_dir_5d_pct"] / b["count"], 2),
             "avg_net_directional_ret_5d_pct": round(b["sum_net_5d_pct"] / b["count"], 2),
@@ -2670,6 +2926,7 @@ def backtest_decision_log(
             bk: {
                 "count": b["count"],
                 "hit_rate_pct": round((b["hits"] / b["count"]) * 100.0, 1) if b["count"] else None,
+                "stock_day_summary": _stock_day_summary(b["entries"], stock_day_averages),
                 **_subgroup_uncertainty(b["entries"]),
                 "avg_directional_vs_spy_5d_pct": round(b["sum_dir_vs_spy_pct"] / b["count"], 2) if b["count"] else None,
                 "avg_net_directional_ret_5d_pct": round(b["sum_net_dir_pct"] / b["count"], 2) if b["count"] else None,
@@ -2778,7 +3035,16 @@ def backtest_decision_log(
         "avg_mae_pct": round(sum(e["max_adverse_pct"] for e in evaluated) / n, 2) if n else None,
         "avg_directional_mfe_pct": round(sum(e["directional_mfe_pct"] for e in evaluated) / n, 2) if n else None,
         "avg_directional_mae_pct": round(sum(e["directional_mae_pct"] for e in evaluated) / n, 2) if n else None,
-        "statistical_summary": _effective_independent_stats(evaluated),
+        "stock_day_summary": _stock_day_summary(evaluated, stock_day_averages),
+        "call_timing": _call_timing(
+            _call_changes(council_rows),
+            final_bars,
+            lambda e, act: _action_friction_pct(
+                act, rt_friction, friction_model=friction_model, row_notional_eur=_row_notional(e)
+            )[0],
+            limit,
+        ),
+        "statistical_summary": _effective_independent_stats(evaluated, by_stock_day=True),
         "return_distribution": _return_distribution_summary(evaluated),
         "reconciliation": reconciliation,
         "evidence_coverage": evidence_coverage,

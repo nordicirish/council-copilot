@@ -45,6 +45,12 @@ def is_trading_day(day: date) -> bool:
     return not is_market_holiday(day)
 
 
+def session_close_et(day: date) -> dtime:
+    """Regular close on `day`, a trading day: 16:00, or 13:00 on 3 July, 24 December and the day after Thanksgiving."""
+    after_thanksgiving = day.month == 11 and day.weekday() == 4 and 23 <= day.day <= 29
+    return dtime(13, 0) if (day.month, day.day) in ((7, 3), (12, 24)) or after_thanksgiving else dtime(16, 0)
+
+
 def latest_trading_day(day: date) -> date:
     """`day` itself when the US market has a session on it, otherwise the last session before it."""
     while not is_trading_day(day):

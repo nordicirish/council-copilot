@@ -911,6 +911,11 @@ function renderQuantAnalyticsPanel(analytics, backtest) {
         const exclCnt = Number(recon.excluded_total ?? bt.excluded_count ?? 0);
         const unexamCnt = Number(recon.unexamined_due_to_limit ?? bt.unexamined_due_to_limit ?? 0);
         const stats = bt.statistical_summary && typeof bt.statistical_summary === 'object' ? bt.statistical_summary : {};
+        // Every stock counts the same per day, however often its call changed.
+        const stockDays = bt.stock_day_summary && typeof bt.stock_day_summary === 'object' ? bt.stock_day_summary : null;
+        const hitPct = stockDays ? stockDays.hit_rate_pct : bt.hit_rate_pct;
+        const dirVsSpy = stockDays ? stockDays.avg_directional_vs_spy_5d_pct : bt.avg_directional_vs_spy_5d_pct;
+        const netDir = stockDays ? stockDays.avg_net_directional_ret_5d_pct : bt.avg_net_directional_ret_5d_pct;
         const fm = bt.friction_model && typeof bt.friction_model === 'object' ? bt.friction_model : {};
         const dist = bt.return_distribution && typeof bt.return_distribution === 'object' ? bt.return_distribution : {};
 
@@ -998,19 +1003,32 @@ function renderQuantAnalyticsPanel(analytics, backtest) {
         const byActHtml = byActEntries.length
             ? `<div class="empty-msg">${byActEntries.map(([act, st]) => {
                 const cnt = Number((st && st.count) || 0);
-                const hr = st && st.hit_rate_pct != null ? `${Number(st.hit_rate_pct).toFixed(0)}%` : '—';
-                const nd = _fmtSignedPct(st ? st.avg_net_directional_ret_5d_pct : null);
+                const src = st && st.stock_day_summary && typeof st.stock_day_summary === 'object' ? st.stock_day_summary : st;
+                const hr = src && src.hit_rate_pct != null ? `${Number(src.hit_rate_pct).toFixed(0)}%` : '—';
+                const nd = _fmtSignedPct(src ? src.avg_net_directional_ret_5d_pct : null);
                 return `${_paEscHtml(act)} (n=${cnt}): ${hr} hit, Net Dir ${nd}`;
             }).join(' · ')}</div>`
             : '';
+        const timing = bt.call_timing && typeof bt.call_timing === 'object' ? bt.call_timing : null;
+        const timingDays = timing && timing.stock_day_summary && typeof timing.stock_day_summary === 'object' ? timing.stock_day_summary : null;
+        let timingHtml = '';
+        if (timing && timingDays) {
+            const timed = Number(timing.scored_count || 0);
+            const trades = timing.trade_calls && typeof timing.trade_calls === 'object' ? timing.trade_calls : {};
+            const tradeCnt = Number(trades.count || 0);
+            timingHtml = timed > 0
+                ? `<div class="empty-msg" id="backtest-call-timing" title="Price from each call until the Council changed it, or the market closed. Not compared with the S&amp;P 500."><strong>Same-day timing:</strong> ${timingDays.hit_rate_pct != null ? `${Number(timingDays.hit_rate_pct).toFixed(1)}%` : '—'} moved the right way · average ${_fmtSignedPct(timingDays.avg_directional_move_pct)} · ${timed} call${timed === 1 ? '' : 's'} over ${Number(timingDays.stock_day_count || 0)} stock-days${tradeCnt ? ` · ${Number(trades.covers_costs_count || 0)} of ${tradeCnt} buy/sell calls covered trading costs` : ''}</div>`
+                : '<div class="empty-msg" id="backtest-call-timing"><strong>Same-day timing:</strong> no calls with a saved price to score yet</div>';
+        }
         const coverageHtml = coverageParts.length ? `<div class="empty-msg">${coverageParts.join(' · ')}</div>` : '';
 
         btFullHtml = `${cautionHtml}<div class="quant-backtest-grid">
-                <div><span>Eval / Logged</span><strong>${evalCnt} / ${loggedCnt}</strong></div>
-                <div><span>Hit% vs SPY</span><strong>${bt.hit_rate_pct != null ? `${Number(bt.hit_rate_pct).toFixed(1)}%` : '—'}</strong></div>
-                <div><span>Dir 5D vs SPY</span><strong>${_fmtSignedPct(bt.avg_directional_vs_spy_5d_pct)}</strong></div>
-                <div><span>Net Dir 5D</span><strong>${_fmtSignedPct(bt.avg_net_directional_ret_5d_pct)}</strong></div>
+                <div><span>Eval / Logged</span><strong>${evalCnt} / ${loggedCnt}${stockDays ? ` · ${Number(stockDays.stock_day_count || 0)} stock-days` : ''}</strong></div>
+                <div><span>Hit% vs SPY</span><strong>${hitPct != null ? `${Number(hitPct).toFixed(1)}%` : '—'}</strong></div>
+                <div><span>Dir 5D vs SPY</span><strong>${_fmtSignedPct(dirVsSpy)}</strong></div>
+                <div><span>Net Dir 5D</span><strong>${_fmtSignedPct(netDir)}</strong></div>
            </div>
+           ${timingHtml}
            ${distHtml}
            <div class="quant-bt-disclaimer">Hypothetical 5D forward returns (not realized portfolio P&amp;L) · ${scopeLabel}${frictionNote ? ` · ${frictionNote}` : ''} · S_A measures council consensus, not win probability</div>
            <details class="quant-bt-details">
@@ -1021,9 +1039,9 @@ function renderQuantAnalyticsPanel(analytics, backtest) {
                 ${byActHtml}
            </details>`;
 
-        const hitSummary = bt.hit_rate_pct != null ? `${Number(bt.hit_rate_pct).toFixed(1)}%` : '—';
+        const hitSummary = hitPct != null ? `${Number(hitPct).toFixed(1)}%` : '—';
         btSummaryHtml = `<div class="quant-bt-summary-row">
-                <span>Eval ${evalCnt}/${loggedCnt} · Hit ${hitSummary} vs SPY · Net Dir 5D ${_fmtSignedPct(bt.avg_net_directional_ret_5d_pct)}${neff}</span>
+                <span>Eval ${evalCnt}/${loggedCnt} · Hit ${hitSummary} vs SPY · Net Dir 5D ${_fmtSignedPct(netDir)}${neff}</span>
                 <button type="button" class="glow-btn outline mini" data-open-backtest-research="1">Open Decision Backtest in Research →</button>
            </div>`;
     }

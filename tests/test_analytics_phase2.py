@@ -680,6 +680,140 @@ class TestBacktesterAndSecEdgar(unittest.TestCase):
         self.assertEqual(res["duplicates_removed"], 2)
         self.assertEqual(sorted((e["action"], e["entry_price"]) for e in res["entries"]), [("HOLD", 9.5), ("TRIM", 9.6)])
 
+    @staticmethod
+    def _call(clock, action, price, *, ticker="UMAC", day="2026-11-03", **votes):
+        """One saved Council call; `clock` is New York time (EST)."""
+        ts = f"{day}T{int(clock[:2]) + 5:02d}:{clock[3:]}:00Z"
+        quote = {"price": price, "price_validity": "VALID", "price_freshness": "CURRENT", "price_observed_at_utc": ts}
+        terms = {"price_condition": "UNCONDITIONAL", "trigger_state": "NO_CONDITION"} if action != "HOLD" else {}
+        return {"session_id": f"{ticker}-{day}-{clock}", "ticker": ticker, "action_proposed": action,
+                "decision_outcome": "RECOMMENDED", "timestamp": ts, "votes": {**quote, **terms, **votes}}
+
+    def _bars(self, closes=(12.0, 11.8, 11.0, 10.0, 10.0, 10.0, 11.0, 11.0), start="2026-11-02"):
+        idx = pd.bdate_range(start, periods=len(closes), tz="America/New_York")
+        return pd.DataFrame({"Close": list(closes)}, index=idx)
+
+    def _backtest(self, log, umac=None, **kw):
+        umac = self._bars() if umac is None else umac
+        spy = pd.DataFrame({"Close": [100.0] * len(umac)}, index=umac.index)
+        return backtest_decision_log(log, history_provider=lambda s: spy if s == "SPY" else umac, **kw)
+
+    def test_every_change_of_call_is_scored_at_its_own_price(self):
+        log = [
+            self._call("10:00", "SELL", 12.00),
+            self._call("10:05", "SELL", 11.95),  # a straight repeat
+            self._call("11:00", "BUY", 11.60),
+            self._call("13:00", "SELL", 11.90),
+        ]
+        res = self._backtest(log)
+        self.assertEqual([(e["action"], e["entry_price"], e["called_at_et"], e["returns_to_earlier_call"]) for e in res["entries"]], [
+            ("SELL", 12.0, "10:00", False), ("BUY", 11.6, "11:00", False), ("SELL", 11.9, "13:00", True)])
+        self.assertEqual(res["duplicates_removed"], 1)
+        self.assertTrue(res["reconciliation"]["reconciled"])
+
+        timing = res["call_timing"]
+        self.assertEqual([(e["ended_by"], e["ended_at_et"], e["move_pct"], e["hit"]) for e in timing["entries"]], [
+            ("BUY", "11:00", -3.33, True), ("SELL", "13:00", 2.59, True), ("CLOSE", "16:00", -0.84, True)])
+        self.assertEqual(timing["stock_day_summary"]["stock_day_count"], 1)
+        # The last sell moved 0.84% the right way; whether that pays depends on the one-way cost of a sell.
+        one_way = res["friction_model"]["us_round_trip_pct"] / 2
+        self.assertEqual([e["covers_costs"] for e in timing["entries"]][2], 0.84 > one_way)
+
+        # Lesson search and Sell vs Holding keep the first of each action.
+        kept = decision_backtester.scored_decisions(log)[0]
+        self.assertEqual([e["action_proposed"] for e in kept], ["SELL", "BUY"])
+
+    def test_a_call_ends_at_the_next_change_even_when_that_change_is_not_scored(self):
+        # The second SELL has no saved price, so how the BUY ended is unknown; the close must not stand in.
+        unpriced = self._call("13:00", "SELL", None)
+        timing = self._backtest([self._call("10:00", "SELL", 12.0), self._call("11:00", "BUY", 11.6), unpriced])["call_timing"]
+        self.assertEqual([(e["action"], e["ended_by"]) for e in timing["entries"]], [("SELL", "BUY")])
+        self.assertEqual((timing["not_scored"]["next_price_not_current"], timing["not_scored"]["no_saved_price"]), (1, 1))
+
+        set_aside = {
+            "WATCH": self._call("12:00", "WATCH", 11.7),
+            "NEGATED_BUY": self._call("12:00", "BUY", 11.7, record_class="NEGATED_BUY"),
+            "WAITING_BUY": self._call("12:00", "BUY", 11.7, price_condition="CONDITIONAL", trigger_state="AWAITING_TRIGGER"),
+        }
+        for label, row in set_aside.items():
+            res = self._backtest([self._call("11:00", "BUY", 11.6), row, self._call("14:00", "BUY", 11.9)])
+            self.assertEqual([(e["called_at_et"], e["ended_by"], e["ended_at_et"]) for e in res["call_timing"]["entries"]],
+                             [("11:00", label, "12:00"), ("14:00", "CLOSE", "16:00")], label)
+            self.assertEqual([e["called_at_et"] for e in res["entries"]], ["11:00", "14:00"], label)
+            self.assertTrue(res["reconciliation"]["reconciled"])
+
+        # Opposite calls in one reply are not scored, but they end the call before them.
+        both = [{**self._call("12:00", a, 11.7), "session_id": "one-reply"} for a in ("HOLD", "TRIM")]
+        timing = self._backtest([self._call("11:00", "BUY", 11.6), *both])["call_timing"]
+        self.assertEqual([(e["action"], e["ended_by"]) for e in timing["entries"]], [("BUY", "CONFLICTING")])
+        timing = self._backtest([self._call("11:00", "HOLD", 11.6), *both])["call_timing"]
+        self.assertEqual([(e["action"], e["ended_by"]) for e in timing["entries"]], [("HOLD", "CLOSE")])
+
+        # A waiting buy in the same reply as a HOLD does not end that HOLD.
+        together = [self._call("11:00", "HOLD", 11.6), self._call("11:00", "BUY", 11.6, price_condition="CONDITIONAL", trigger_state="AWAITING_TRIGGER")]
+        timing = self._backtest(together)["call_timing"]
+        self.assertEqual([(e["action"], e["ended_by"]) for e in timing["entries"]], [("HOLD", "CLOSE")])
+
+    def test_calls_without_a_price_or_time_still_count_once_per_action(self):
+        for strip in ("price", "time"):
+            log = [self._call("10:00", "SELL", 12.0), self._call("11:00", "BUY", 11.6), self._call("13:00", "SELL", 11.9)]
+            for row in log:
+                if strip == "price":
+                    row["votes"]["price"] = None
+                else:
+                    row["timestamp"] = "2026-11-03"
+            res = self._backtest(log)
+            self.assertEqual([e["action"] for e in res["entries"]], ["SELL", "BUY"], strip)
+            self.assertEqual(res["call_timing"]["scored_count"], 0)
+
+    def test_stock_day_weight_does_not_grow_with_changes_of_call(self):
+        flips = [self._call(f"{10 + i}:00", a, 11.8) for i, a in enumerate(("SELL", "HOLD", "SELL", "HOLD", "SELL"))]
+        # UMAC falls over the five sessions: sells hit, holds miss. NVDA is one HOLD, a miss.
+        res = self._backtest(flips + [self._call("10:00", "HOLD", 11.8, ticker="NVDA")])
+        self.assertEqual(res["evaluated_count"], 6)
+        self.assertEqual(res["hit_rate_pct"], 50.0)
+        self.assertEqual(res["stock_day_summary"]["stock_day_count"], 2)
+        self.assertEqual(res["stock_day_summary"]["hit_rate_pct"], 30.0)  # mean of 3/5 and 0/1
+
+        later = self._bars((12.0, 11.8, 11.0, 10.0, 10.0, 10.0, 11.0, 11.0) * 2)
+        two_windows = flips + [self._call("10:00", "HOLD", 11.8, ticker="NVDA", day="2026-11-12")]
+        stats = self._backtest(two_windows, umac=later)["statistical_summary"]
+        self.assertEqual(stats["effective_independent_count"], 2, "five calls on one stock-day weigh as one")
+
+    def test_timing_leaves_out_what_it_cannot_measure(self):
+        late = {"price_freshness": "STALE"}
+        cases = {
+            "conditional": [self._call("10:00", "SELL", 12.0, price_condition="CONDITIONAL", trigger_state="CONDITION_MET")],
+            "limit_not_met": [self._call("10:00", "TRIM", 12.0, price_condition="LIMIT", trigger_state="AWAITING_TRIGGER")],
+            "terms_unclear": [self._call("10:00", "SELL", 12.0, price_condition=None)],
+            "price_not_current": [self._call("10:00", "HOLD", 12.0, **late)],
+            "after_close": [self._call("16:30", "HOLD", 11.9)],
+            "price_basis_mismatch": [self._call("10:00", "HOLD", 118.0)],
+            "close_not_known": [self._call("10:00", "HOLD", 11.0, day="2026-11-12")],
+        }
+        for reason, log in cases.items():
+            timing = self._backtest(log)["call_timing"]
+            self.assertEqual((timing["scored_count"], timing["not_scored"][reason]), (0, 1), reason)
+        # An unusable next price is never replaced with the close.
+        timing = self._backtest([self._call("10:00", "HOLD", 12.0), self._call("11:00", "SELL", 11.9, **late)])["call_timing"]
+        self.assertEqual((timing["not_scored"]["next_price_not_current"], timing["scored_count"]), (1, 0))
+        # Terms of calls saved before the terms were are read from the bullet.
+        for text, reason in (("TRIM UMAC — if <= $11.50, sell 25%", "conditional"), ("TRIM UMAC — sell 25% now", None)):
+            row = {**self._call("10:00", "TRIM", 12.0, price_condition=None), "transcript_text": text}
+            timing = self._backtest([row])["call_timing"]
+            self.assertEqual(timing["scored_count"], 0 if reason else 1, text)
+            if reason:
+                self.assertEqual(timing["not_scored"][reason], 1)
+        # A change after the close does not move the end of the last call of the session.
+        timing = self._backtest([self._call("15:00", "HOLD", 11.9), self._call("17:00", "SELL", 11.0)])["call_timing"]
+        self.assertEqual([(e["ended_by"], e["move_pct"]) for e in timing["entries"]], [("CLOSE", -0.84)])
+
+    def test_half_days_end_at_one_oclock(self):
+        from market_timing import session_close_et
+
+        for day, close in (("2026-11-27", "13:00"), ("2026-12-24", "13:00"), ("2029-07-03", "13:00"), ("2026-11-20", "16:00"), ("2026-12-28", "16:00")):
+            self.assertEqual(session_close_et(date.fromisoformat(day)).strftime("%H:%M"), close, day)
+
     def test_chat_extraction_blocks_conflicting_calls_for_one_ticker(self):
         reply = "\n".join([
             "### 🎯 Actionable Recommendations",

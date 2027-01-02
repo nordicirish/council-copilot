@@ -451,7 +451,7 @@ def decision_outcomes() -> Dict[Tuple[str, str, str], str]:
                     f"{'RIGHT' if e['hit'] else 'WRONG'}: {e['ret_5d_pct']:+.1f}% in 5 sessions, "
                     f"{e['vs_spy_5d_pct']:+.1f} pts vs SPY"
                 )
-                for e in entries
+                for e in entries if not e.get("returns_to_earlier_call")  # the indexed call is the first of its kind that day
             }
             _outcomes_cache = (time.monotonic(), outcomes)
         return outcomes
