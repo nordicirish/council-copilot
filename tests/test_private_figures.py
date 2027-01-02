@@ -194,12 +194,19 @@ class TestPrivateFigures(unittest.TestCase):
         self.assertIsNone(guard._checkout(Path(other), self.root))
         # From a subfolder the whole checkout counts, and an unreadable path falls back to the hook's own folder.
         (tree / "sub").mkdir()
+        name = tree.as_posix()
+        for change in (f"Set-Location -Path {name}", f"Set-Location -LiteralPath '{name}'", f"Push-Location {name}", f"cd -- {name}",
+                       f'cd /d "{name}"', f"sl -Path:{name}"):
+            with self.subTest(change):
+                self.assertIn("only here.txt:1", guard.private_figure_warning(f"{change}; git commit -F m", self.root))
         for cwd, command in ((tree, "cd sub && git add -A && git commit -F m"), (tree / "sub", 'cd "$PWD" && git commit -F m')):
             self.assertIn("only here.txt:1", guard.private_figure_warning(command, self.root, cwd))
 
-    def test_a_long_option_list_cannot_stall_the_guard(self):
+    def test_long_commands_cannot_stall_the_guard(self):
         started = time.perf_counter()
         self._guard("Bash", "git " + "--ab " * 3000 + "x; git commit -m m")
+        for blanks in ("\n" * 20000, " " * 20000, "\n " * 10000, ";" + "\r\n" * 10000):
+            self.assertEqual(self._guard("Bash", f"echo hi{blanks}\ngit commit -F m")["permissionDecision"], "ask")
         self._guard("Bash", "git " + '-c "x=y" ' * 40 + "x")
         self.assertLess(time.perf_counter() - started, 8)
 

@@ -98,7 +98,9 @@ ASK_CMD_PATTERNS: Tuple[Tuple["re.Pattern[str]", str], ...] = (
 COMMIT_OR_PUSH_RE = re.compile(
     r"\bgit(?:\.exe)?[\"']?((?:\s+-[Cc]\s+(?:\"[^\"]*\"|'[^']*'|[^\s\"']\S*)|\s+(?:--|-(?![-Cc]\s))\w[\w-]*(?:=\S+)?)*)\s+(commit|push)\b", re.IGNORECASE)
 GIT_DIR_OPTION_RE = re.compile(r"\s-C\s+(?:\"([^\"]*)\"|'([^']*)'|(\S+))")
-CHANGE_DIR_RE = re.compile(r"(?:^|[;&|({\n])\s*(?:cd|pushd|Set-Location|sl)\s+(?:\"([^\"\n]*)\"|'([^'\n]*)'|([^\s;&|)}]+))", re.IGNORECASE)
+CHANGE_DIR_RE = re.compile(r"(?:^|[;&|({\n])[^\S\n]*(?:cd|chdir|pushd|Push-Location|Set-Location|sl)\s+"
+    r"(?:(?:-Path|-LiteralPath)(?::|\s)\s*|(?:--|/d)\s+)?(?:\"([^\"\n]*)\"|'([^'\n]*)'|([^\s;&|)}]+))", re.IGNORECASE)
+WHITESPACE_RE = re.compile(r"\s+")
 FIGURE_CHECK_SECONDS = 5  # the hook itself is stopped after 10
 
 
@@ -185,9 +187,14 @@ def check_file_write_target(raw_path: str, repo_root: Path, cwd: Path) -> Tuple[
     return "allow", ""
 
 
+def _squeeze(cmd: str) -> str:
+    """Long runs of blanks as one blank or line break: the patterns below would retry each of thousands in turn."""
+    return WHITESPACE_RE.sub(lambda run: "\n" if "\n" in run.group() else " ", cmd)
+
+
 def check_instruction_shell_write(raw_cmd: str) -> Tuple[str, str]:
     """Refuses shell writes to engine_instructions/; commit-message text is ignored."""
-    cmd = COMMIT_MSG_HERESTRING_RE.sub("", raw_cmd or "")
+    cmd = COMMIT_MSG_HERESTRING_RE.sub("", _squeeze(raw_cmd or ""))
     cmd = COMMIT_MSG_SQ_RE.sub("", COMMIT_MSG_DQ_RE.sub("", cmd))
     if INSTRUCTION_DIR_RE.search(cmd) and SHELL_WRITE_RE.search(cmd):
         return "deny", ("Council instruction files cannot be changed from a shell command. "
@@ -201,7 +208,7 @@ def check_shell_command(raw_cmd: str) -> Tuple[str, str]:
     decision, why = check_instruction_shell_write(raw_cmd)
     if decision != "allow":
         return decision, why
-    sanitized = HERESTRING_RE.sub("''", raw_cmd)
+    sanitized = HERESTRING_RE.sub("''", _squeeze(raw_cmd))
     sanitized = COMMIT_MSG_DQ_RE.sub('-m ""', sanitized)
     sanitized = COMMIT_MSG_SQ_RE.sub("-m ''", sanitized)
     for pattern, reason in DENY_CMD_PATTERNS:
@@ -218,16 +225,17 @@ def _checkout(directory: Path, repo_root: Path) -> Optional[Path]:
 
     Other repositories are not scanned: `git diff` would run filters that their own settings name.
     """
+    import check_private_figures as figures
+
     def ask(path: Path) -> Tuple[Path, Path]:
-        out = subprocess.run(["git", "rev-parse", "--git-common-dir", "--show-toplevel"], cwd=str(path), stdin=subprocess.DEVNULL,
-                             capture_output=True, encoding="utf-8", timeout=1, check=True).stdout.splitlines()
+        out = figures._git(path, figures._Clock(1), "rev-parse", "--git-common-dir", "--show-toplevel").splitlines()
         return (path / out[0]).resolve(), Path(out[1]).resolve()
     try:
         if directory == repo_root:
             return repo_root
         common, top = ask(directory)
         return top if common == ask(repo_root)[0] else None
-    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError, figures._OutOfTime):
         return None
 
 

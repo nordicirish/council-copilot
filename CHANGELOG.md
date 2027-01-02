@@ -15,7 +15,7 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 - A stock with no recent saved SEC filing check, or an economic calendar with no event ahead, is now named as not checked. No block, cap or trade state changes.
 
 ### Fix: the commit warning checks the right folder, and redaction covers more wordings (`scripts/hook_pre_tool_guard.py`, `python/balance_redaction.py`)
-- The private-figure warning follows `git -C`, `cd` and worktrees of this repository, and its time limit holds when git starts a child process. Long option lists can no longer stall the guard.
+- The private-figure warning follows `git -C`, `cd`, PowerShell folder changes (`Set-Location -Path`, `Push-Location`) and worktrees of this repository, and its time limit holds when git starts a child process. Long option lists and thousands of blank lines can no longer stall the guard.
 - Redaction now covers net worth, position value, profit or loss, and amounts directly before "proceeds" or "cash". Saved trade lessons are redacted in the Council's search too (none holds an account amount today).
 
 ### Test fix: no internet, any order (`tests/no_internet.py`)
