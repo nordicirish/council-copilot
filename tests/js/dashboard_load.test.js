@@ -3532,7 +3532,7 @@ async function main() {
     const tjGroup = window.document.getElementById('trade-group-month');
     const tjAt = (ticker, when, pnl) => ({ ticker, side: pnl === null ? 'BUY' : 'SELL', shares: 1, price_usd: 10, executed_at_utc: when, realized_pnl_eur: pnl });
     window.renderTrades([
-        tjAt('UMAC', '2026-12-09T15:00:00Z', 71.38), tjAt('XTND', '2026-12-02T15:00:00Z', -0.1),
+        tjAt('UMAC', '2026-12-09T15:00:00Z', 64.30), tjAt('XTND', '2026-12-02T15:00:00Z', -0.1),
         tjAt('AKAM', '2026-11-20T15:00:00Z', null), tjAt('<m>', 'not a date', null),
     ]);
     const tjMonthView = () => [...window.document.querySelectorAll('#trades-body tr')].map((tr) => (
@@ -3551,7 +3551,7 @@ async function main() {
     const tjFlat = tjMonthView();
     check('Trade history: group by month (count, P&L in cents, newest open, toggles kept, remembered)', () => {
         assert.deepStrictEqual(tjGrouped, [
-            '# ▾ December 2026 2 trades · Realized P&L ▲ +€71.28', 'UMAC', 'XTND',
+            '# ▾ December 2026 2 trades · Realized P&L ▲ +€64.20', 'UMAC', 'XTND',
             '# ▸ November 2026 1 trade', '# ▸ No date 1 trade',
         ]);
         assert.strictEqual(tjSaved, '1', 'the choice is remembered');
@@ -3564,12 +3564,12 @@ async function main() {
     const edBuyId = 'b'.repeat(32);
     const edSellId = 'c'.repeat(32);
     const edTrades = [
-        { trade_id: edSellId, ticker: 'AVEX', side: 'SELL', shares: '20', price_usd: '16.87', eurusd_rate: '1.0827',
-          executed_at_utc: '2026-12-03T15:50:46Z', shares_after: '80', wac_eur_before: '15.36', wac_eur_after: '15.36',
-          cash_eur_before: '100.00', cash_eur_after: '411.63', realized_pnl_eur: '4.43' },
-        { trade_id: edBuyId, ticker: 'AVEX', side: 'BUY', shares: '100', price_usd: '15.36', eurusd_rate: '1.0859',
-          executed_at_utc: '2026-12-02T15:01:00Z', shares_after: '100', wac_eur_after: '14.1449',
-          cash_eur_before: '1514.50', cash_eur_after: '100.00' },
+        { trade_id: edSellId, ticker: 'AVEX', side: 'SELL', shares: '20', price_usd: '18.00', eurusd_rate: '1.0800',
+          executed_at_utc: '2026-12-03T15:00:00Z', shares_after: '100', wac_eur_before: '15.00', wac_eur_after: '15.00',
+          cash_eur_before: '100.00', cash_eur_after: '433.33', realized_pnl_eur: '33.33' },
+        { trade_id: edBuyId, ticker: 'AVEX', side: 'BUY', shares: '120', price_usd: '16.20', eurusd_rate: '1.0800',
+          executed_at_utc: '2026-12-02T15:00:00Z', shares_after: '120', wac_eur_after: '14.2513',
+          cash_eur_before: '1900.00', cash_eur_after: '100.00' },
     ];
     window.renderTrades(edTrades);
     const edButtons = [...window.document.querySelectorAll('#trades-body .trade-edit-btn')].map((b) => b.dataset.trade);
@@ -3578,7 +3578,7 @@ async function main() {
     const edOpened = Boolean(edForm());
     const edPrefillPrice = edForm().querySelector('.trade-edit-price').value;
     const edWac = edForm().querySelector('.trade-edit-wac');
-    edWac.value = '14,1449';
+    edWac.value = '14,2513';
     edWac.dispatchEvent(new window.Event('input', { bubbles: true }));
     const edPreview = edForm().querySelector('.trade-edit-preview').textContent;
     const edPuts = [];
@@ -3588,7 +3588,7 @@ async function main() {
             edPuts.push({ url: String(url), body: JSON.parse(opts.body) });
             return { ok: true, status: 200, json: async () => ({
                 status: 'success', holding_updated: true, cash_updated: false,
-                trade: { ...edTrades[0], wac_eur_before: '14.1449', wac_eur_after: '14.1449', realized_pnl_eur: '28.73' },
+                trade: { ...edTrades[0], wac_eur_before: '14.2513', wac_eur_after: '14.2513', realized_pnl_eur: '48.31' },
             }) };
         }
         return edFetch(url, opts);
@@ -3609,13 +3609,13 @@ async function main() {
     check('Trade history: Edit updates buys and sells inline (preview, PUT payload, validation)', () => {
         assert.deepStrictEqual(edButtons, [edSellId, edBuyId], 'both sells and buys offer Edit');
         assert(edOpened, 'the edit form opens under the trade');
-        assert.strictEqual(edPrefillPrice, '16.87');
-        assert(/Realized P&L: ▲ \+€4\.43 → ▲ \+€28\.73/.test(edPreview), edPreview);
+        assert.strictEqual(edPrefillPrice, '18.00');
+        assert(/Realized P&L: ▲ \+€33\.33 → ▲ \+€48\.31/.test(edPreview), edPreview);
         assert.strictEqual(edPuts.length, 1);
         assert.strictEqual(edPuts[0].url, `/api/trades/${edSellId}`);
-        assert.strictEqual(edPuts[0].body.wac_eur_before, '14.1449');
+        assert.strictEqual(edPuts[0].body.wac_eur_before, '14.2513');
         assert.strictEqual(edPuts[0].body.apply_to_portfolio, true);
-        assert(/Updated: Sell 20 AVEX @ \$16\.87/.test(edFeedback), edFeedback);
+        assert(/Updated: Sell 20 AVEX @ \$18\.00/.test(edFeedback), edFeedback);
         assert(edClosed, 'the form closes after saving');
         assert(/up to 4 decimals/.test(edBadMsg), edBadMsg);
         assert(edCancelled, 'Cancel closes the form');
@@ -4105,7 +4105,7 @@ async function main() {
     // Trade journal inline Delete button (uses gemConfirm, never native confirm)
     window.renderTrades([
         { trade_id: edBuyId, side: 'BUY', ticker: 'AVEX', shares: '10', price_usd: '15.00', eurusd_rate: '1.08',
-          executed_at_utc: '2026-12-02T15:01:00Z', shares_after: '10', wac_eur_after: '13.89',
+          executed_at_utc: '2026-12-02T15:00:00Z', shares_after: '10', wac_eur_after: '13.89',
           cash_eur_before: '1000.00', cash_eur_after: '861.11' },
     ]);
     window.document.querySelector(`.trade-edit-btn[data-trade="${edBuyId}"]`).click();

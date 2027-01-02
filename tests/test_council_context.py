@@ -311,8 +311,8 @@ class TestFullSizePrompt(unittest.TestCase):
             "events": [{"ticker": "TK01", "label": "News political torque 9", "severity": "critical", "source": "news_monitor",
                         "triggered_at_utc": CHECKED_JUST_NOW, "message": "M" * 400, "acknowledged": True}] * 50,
         }
-        trade = {"ticker": "TK01", "side": "SELL", "shares": Decimal("1062"), "price_usd": Decimal("119.1234"),
-                 "executed_at_utc": "2026-12-24T16:38:25Z", "realized_pnl_eur": Decimal("1234.56")}
+        trade = {"ticker": "TK01", "side": "SELL", "shares": Decimal("1200"), "price_usd": Decimal("119.1234"),
+                 "executed_at_utc": "2026-12-24T16:00:00Z", "realized_pnl_eur": Decimal("1234.56")}
         profile = TestTimingAndBuyback.PROFILE
         return {
             "tickers": tickers,

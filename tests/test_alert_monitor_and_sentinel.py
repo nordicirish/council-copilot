@@ -339,7 +339,7 @@ class TestAlertMonitor(unittest.TestCase):
         payload = json.dumps({
             "EXECUTION_PAYLOAD": {
                 "state_context": {"directive": "HOLD"},
-                "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "12.6"}],
+                "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "11.4"}],
                 "forensic_intelligence": {
                     "trailing_stop_audit": [
                         {"ticker": "UMAC", "recommended_action": "HOLD_MONITOR_STOP", "trim_shares": 0}
@@ -603,7 +603,7 @@ class TestAlertSentinelFallbackAndPrivacy(unittest.TestCase):
             "status": "OPEN",
             "local_storage_state": {
                 "mutable_state": {
-                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1660", "wac": "12.6"}],
+                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1660", "wac": "11.4"}],
                 }
             },
             "tickers": [

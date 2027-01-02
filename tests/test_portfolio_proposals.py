@@ -266,7 +266,7 @@ class TestProposalEndpoints(unittest.TestCase):
                 json.dump(
                     {
                         "mutable_state": {
-                            "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "12.6"}],
+                            "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "11.4"}],
                             "unallocated_cash_eur": "0.00",
                             "unallocated_cash_usd": "0.00",
                             "watched_tickers": ["AKAM"],
@@ -282,7 +282,7 @@ class TestProposalEndpoints(unittest.TestCase):
             real_service = PersistenceService(adapter)
             with execution_role_context("Owner"):
                 real_service.save_portfolio_basket(
-                    portfolio=[{"ticker": "UMAC", "shares": Decimal("2360"), "wac": Decimal("12.6")}],
+                    portfolio=[{"ticker": "UMAC", "shares": Decimal("2360"), "wac": Decimal("11.4")}],
                     unallocated_cash_eur=Decimal("0.00"),
                     unallocated_cash_usd=Decimal("0.00"),
                 )
@@ -290,7 +290,7 @@ class TestProposalEndpoints(unittest.TestCase):
             store = ProposalStore(service_factory=lambda: real_service)
             pid = store.submit(
                 _payload(
-                    [{"ticker": "UMAC", "shares": "1660", "wac": "12.6"}],
+                    [{"ticker": "UMAC", "shares": "1660", "wac": "11.4"}],
                     unallocated_cash_eur="1756.53",
                     unallocated_cash_usd="1922.00",
                 )
@@ -402,7 +402,7 @@ class TestChatEndpointStagesPayload(unittest.TestCase):
                 json.dump(
                     {
                         "mutable_state": {
-                            "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1240", "wac": "12.6"}],
+                            "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1240", "wac": "11.4"}],
                             "unallocated_cash_eur": "0.00",
                             "unallocated_cash_usd": "0.00",
                             "watched_tickers": [],
@@ -418,7 +418,7 @@ class TestChatEndpointStagesPayload(unittest.TestCase):
             real_service = PersistenceService(adapter)
             with execution_role_context("Owner"):
                 real_service.save_portfolio_basket(
-                    portfolio=[{"ticker": "UMAC", "shares": Decimal("1240"), "wac": Decimal("12.6")}],
+                    portfolio=[{"ticker": "UMAC", "shares": Decimal("1240"), "wac": Decimal("11.4")}],
                     unallocated_cash_eur=Decimal("0.00"),
                     unallocated_cash_usd=Decimal("0.00"),
                 )
@@ -431,7 +431,7 @@ class TestChatEndpointStagesPayload(unittest.TestCase):
                 "Hold UMAC.\n"
                 "```json\n"
                 '{"EXECUTION_PAYLOAD": {"portfolio_snapshot": '
-                '[{"ticker": "UMAC", "shares": 1240, "wac": 12.6, "action": "HOLD"}]}}\n'
+                '[{"ticker": "UMAC", "shares": 1240, "wac": 11.4, "action": "HOLD"}]}}\n'
                 "```"
             )
             with (
@@ -488,7 +488,7 @@ class TestChatEndpointStagesPayload(unittest.TestCase):
                 json.dump(
                     {
                         "mutable_state": {
-                            "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1240", "wac": "12.6"}],
+                            "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1240", "wac": "11.4"}],
                             "unallocated_cash_eur": "0.00",
                             "unallocated_cash_usd": "0.00",
                             "watched_tickers": [],
@@ -504,7 +504,7 @@ class TestChatEndpointStagesPayload(unittest.TestCase):
             real_service = PersistenceService(adapter)
             with execution_role_context("Owner"):
                 real_service.save_portfolio_basket(
-                    portfolio=[{"ticker": "UMAC", "shares": Decimal("1240"), "wac": Decimal("12.6")}],
+                    portfolio=[{"ticker": "UMAC", "shares": Decimal("1240"), "wac": Decimal("11.4")}],
                     unallocated_cash_eur=Decimal("0.00"),
                     unallocated_cash_usd=Decimal("0.00"),
                 )
@@ -512,7 +512,7 @@ class TestChatEndpointStagesPayload(unittest.TestCase):
             payload_json = json.dumps(
                 {
                     "EXECUTION_PAYLOAD": {
-                        "portfolio_snapshot": [{"ticker": "UMAC", "shares": 1240, "wac": 12.6, "action": "HOLD"}]
+                        "portfolio_snapshot": [{"ticker": "UMAC", "shares": 1240, "wac": 11.4, "action": "HOLD"}]
                     }
                 }
             )

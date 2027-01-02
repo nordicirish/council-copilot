@@ -7,6 +7,8 @@ Enforces hard safety boundaries before file-write or shell-execution tools run:
     DBs/locks, generated `.agents`/`.claude` manifests, and `docs/engineering/STAGE_*.md` reports.
   - DENY destructive shell commands (`git push --force`, `git reset --hard`, `git clean -f`,
     `git commit --amend`, shell writes to Protocol 06 files).
+  - ASK with a warning when a commit or push may contain the Owner's real share counts or amounts
+    (scripts/check_private_figures.py; names files and lines, never the figures).
   - ASK before edits to Council instructions (`engine_instructions/`), Git history/remote/branch writes and dependency mutations (pip/npm installs).
 
 Runtime contracts (auto-detected from stdin JSON):
@@ -90,6 +92,12 @@ ASK_CMD_PATTERNS: Tuple[Tuple["re.Pattern[str]", str], ...] = (
     (re.compile(r"\bnpm(?:\.cmd)?\s+(?:install|i|ci|uninstall|update)\b", re.IGNORECASE),
      "Node package/lockfile modification requires explicit Human Owner approval."),
 )
+
+# Wider than GIT_PREFIX: also inside braces or parentheses and after options, because it only decides whether to look.
+COMMIT_OR_PUSH_RE = re.compile(
+    r"\bgit(?:\.exe)?[\"']?((?:\s+-[Cc]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|\s+--?[\w-]+(?:=\S+)?)*)\s+(commit|push)\b", re.IGNORECASE)
+GIT_DIR_OPTION_RE = re.compile(r"\s-C\s+(?:\"([^\"]*)\"|'([^']*)'|(\S+))")
+FIGURE_CHECK_SECONDS = 5  # the hook itself is stopped after 10
 
 
 def find_repo_root(start_dir: Optional[Path] = None) -> Path:
@@ -203,6 +211,34 @@ def check_shell_command(raw_cmd: str) -> Tuple[str, str]:
     return "allow", ""
 
 
+def private_figure_warning(raw_cmd: str, repo_root: Path) -> str:
+    """What a commit or push may reveal about the Owner's real holdings, or "" when nothing was found."""
+    calls = COMMIT_OR_PUSH_RE.findall(raw_cmd or "")
+    if not calls:
+        return ""
+    try:
+        if str(Path(__file__).resolve().parent) not in sys.path:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import check_private_figures as figures
+
+        named = GIT_DIR_OPTION_RE.search(calls[0][0])
+        target = Path(next(filter(None, named.groups()), "")) if named else repo_root
+        result = figures.scan(
+            target if target.is_absolute() and target.is_dir() else repo_root, message=raw_cmd,
+            push=any(verb.lower() == "push" for _, verb in calls), seconds=FIGURE_CHECK_SECONDS,
+            database=repo_root / figures.DB_REL if (repo_root / figures.DB_REL).is_file() else None,
+        )
+        lines = figures.describe(result)
+    except Exception:  # a warning must never stop the guard from answering
+        lines = ["the check for your real share counts and amounts could not run"]
+    return "PRIVATE FIGURES: " + "; ".join(lines) + ". Check before approving." if lines else ""
+
+
+def with_private_figure_warning(decision: str, reason: str, raw_cmd: str, repo_root: Path) -> Tuple[str, str]:
+    warning = "" if decision == "deny" else private_figure_warning(raw_cmd, repo_root)
+    return ("ask", f"{warning} {reason}".strip()) if warning else (decision, reason)
+
+
 def evaluate_pre_tool_guard(raw_stdin: str = "", repo_root: Optional[Path] = None) -> Dict[str, Any]:
     payload = parse_stdin_json(raw_stdin)
     is_claude = "hook_event_name" in payload
@@ -217,10 +253,12 @@ def evaluate_pre_tool_guard(raw_stdin: str = "", repo_root: Optional[Path] = Non
         decision, reason = check_file_write_target(str(raw_path), root, cwd)
         return format_pre_tool_decision(is_claude, decision, reason)
     if tool_name in SHELL_TOOL_NAMES:
-        decision, reason = check_shell_command(str(args.get("CommandLine") or args.get("command") or ""))
+        command = str(args.get("CommandLine") or args.get("command") or "")
+        decision, reason = with_private_figure_warning(*check_shell_command(command), command, root)
         return format_pre_tool_decision(is_claude, decision, reason)
-    if tool_name == "PowerShell":  # only the Council-instruction check applies here
-        decision, reason = check_instruction_shell_write(str(args.get("command") or ""))
+    if tool_name == "PowerShell":  # only the Council-instruction and private-figure checks apply here
+        command = str(args.get("command") or "")
+        decision, reason = with_private_figure_warning(*check_instruction_shell_write(command), command, root)
         return format_pre_tool_decision(is_claude, decision, reason)
     return format_pre_tool_decision(is_claude, "allow")
 

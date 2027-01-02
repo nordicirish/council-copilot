@@ -176,6 +176,21 @@ def check_rules_integrity(repo_root: Path, changed_files: Sequence[str]) -> Dict
     return {"ok": not problems, "checked": checked, "problems": problems, "steward_required": True}
 
 
+def check_private_figures(repo_root: Path, changed_files: Sequence[str]) -> Dict[str, Any]:
+    """Warnings (never a failure) about added lines that may hold the Owner's real figures. The figures are not named."""
+    if not changed_files:
+        return {"status": "ok", "warnings": []}
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import check_private_figures as figures
+
+        result = figures.scan(repo_root, seconds=15)
+        return {"status": result["status"], "warnings": figures.describe(result)}
+    except Exception as exc:  # only a warning, so it must not fail the gate
+        return {"status": "error", "warnings": [f"the private-figure check could not run ({type(exc).__name__})"]}
+
+
 def check_artifact_hygiene(repo_root: Path, changed_files: Sequence[str]) -> Dict[str, Any]:
     """Verify zero tracked forbidden runtime/secret files and zero unauthorized stage reports."""
     ls_proc = _run(["git", "ls-files", "--", *TRACKED_FORBIDDEN_PATTERNS], repo_root, timeout=15)
@@ -336,6 +351,8 @@ def select_test_targets(changed_files: Sequence[str], mode: str = "scoped") -> T
 
     if any_governance:
         add_mod("tests.test_agentic_governance")
+    if any(p in ("scripts/check_private_figures.py", "scripts/hook_pre_tool_guard.py", "scripts/stage_gate.py") for p in normalized):
+        add_mod("tests.test_private_figures")
 
     if mode == "fast":
         if any_python:
@@ -469,6 +486,7 @@ def run_stage_gate(
     governance = check_governance_and_ceilings(root)
     user_docs = check_user_docs_parity(root, changed_files)
     rules_check = check_rules_integrity(root, changed_files)
+    private_figures = check_private_figures(root, changed_files)
 
     modules, js_scripts = select_test_targets(changed_files, mode=mode)
     command_results: List[Dict[str, Any]] = []
@@ -574,6 +592,7 @@ def run_stage_gate(
         "governance": governance,
         "user_docs": user_docs,
         "rules_integrity": rules_check,
+        "private_figures": private_figures,
         "selected_tests": {"unittest": modules, "js": js_scripts},
         "commands": command_results,
     }
@@ -618,6 +637,8 @@ def _format_human_summary(report: Dict[str, Any]) -> str:
             "  [REMINDER] Rule or engine-instruction files changed: run rules-steward-subagent "
             "on this diff before committing (AGENTS.md section 3)."
         )
+    for warning in (report.get("private_figures") or {}).get("warnings") or ():
+        lines.append(f"  [WARNING] {warning}")
     for cmd in report["commands"]:
         status = "PASS" if cmd["exit_code"] == 0 else f"FAIL (exit {cmd['exit_code']})"
         lines.append(f"  - {cmd['name']}: {status}")

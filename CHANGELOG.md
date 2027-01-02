@@ -11,6 +11,10 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 ### Test fix: the sector rotation route test no longer touches real data (`tests/test_sector_rotation.py`)
 - It ran the real threshold reset, which would have discarded any pending sector rotation suggestion, and used the real alert list. Both now use temporary files, and the test checks that a reset clears a pending suggestion.
 
+### Feat: a warning before private figures are committed (`scripts/check_private_figures.py`)
+- Before an agent commits or pushes, added lines, and every commit not pushed yet, are compared with the local database. The approval prompt then names any file and line that may hold a real share count, average cost, amount or trade time. The figure itself is never shown, and nothing is blocked.
+- The stage gate prints the same warnings. `python scripts/check_private_figures.py --all` checks every file. Commits made outside the agents are not checked.
+
 ### Feat: the decision backtest scores every change of call (`python/decision_backtester.py`)
 - SELL, BUY, SELL in one day is now three calls, each from its own time and saved price; before, the second SELL was dropped. Straight repeats are still merged, and calls without a saved price are counted as before.
 - New same-day timing score: the price move from each call until the next change or the regular close (13:00 on half days), and whether it covered trading costs. Conditional sells and calls without a current price are left out and counted.

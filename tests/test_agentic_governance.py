@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -503,6 +504,12 @@ import hook_pre_tool_guard  # noqa: E402
 
 class TestPreToolGuardHook(unittest.TestCase):
     """PreToolUse guard: Protocol 06 / secret / generated-file denies, destructive-git denies, approval asks."""
+
+    def setUp(self):
+        # Its warning depends on what is uncommitted here right now; tests/test_private_figures.py covers it.
+        patcher = mock.patch.object(hook_pre_tool_guard, "private_figure_warning", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _ag(self, name, args):
         payload = {"hookEventName": "PreToolUse", "cwd": str(ROOT), "toolCall": {"name": name, "args": args}}
