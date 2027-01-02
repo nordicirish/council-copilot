@@ -269,7 +269,7 @@ class TestPhase3RuleEnforcerAndStrategy(unittest.TestCase):
             ],
             "local_storage_state": {
                 "mutable_state": {
-                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "9.12"}],
+                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "9.12"}],
                     "watched_tickers": [],
                 }
             },

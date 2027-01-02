@@ -63,13 +63,13 @@ class TestChartTerminal(unittest.TestCase):
 
     def test_holdings_for_charts(self):
         positions = [
-            {"ticker": "AKAM", "shares": 71, "wac_usd": None, "valuation": {"cost_basis_usd": 7134.46}},
+            {"ticker": "AKAM", "shares": 80, "wac_usd": None, "valuation": {"cost_basis_usd": 8040.00}},
             {"ticker": "BRK-B", "shares": 2, "valuation": None},
             {"ticker": "SOLD", "shares": 0, "valuation": {"cost_basis_usd": 5}},
         ]
         rows = ct.holdings_for_charts(positions, [{"ticker": "AKAM", "effective_stop_price": 97.71}])
         self.assertEqual(rows, [
-            {"symbol": "US:AKAM", "shares": Decimal("71"), "break_even_usd": Decimal("100.4854"), "stop_usd": Decimal("97.71")},
+            {"symbol": "US:AKAM", "shares": Decimal("80"), "break_even_usd": Decimal("100.5000"), "stop_usd": Decimal("97.71")},
             {"symbol": "US:BRK-B", "shares": Decimal("2"), "break_even_usd": None, "stop_usd": None},
         ])
 

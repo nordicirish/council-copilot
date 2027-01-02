@@ -525,7 +525,7 @@ class TestDecisionLogBackfill(unittest.TestCase):
                     "risk_metrics": {"agreement_score_sa": sa},
                     "forensic_intelligence": {"trailing_stop_audit": [{"ticker": "UMAC", "current_price": price}]},
                 },
-                "mutable_state": {"portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860"}]},
+                "mutable_state": {"portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360"}]},
             })
 
         rows = [
@@ -533,7 +533,7 @@ class TestDecisionLogBackfill(unittest.TestCase):
             {"session_id": "s2", "ticker": "SESSION", "timestamp": "2026-11-24T18:00:00+00:00", "transcript_text": payload("REJECT", "NO_TRADE", "8.82", "0.92")},
             {"session_id": "s3", "ticker": "SESSION", "timestamp": "2026-11-24T16:00:00+00:00", "transcript_text": payload("EXECUTE", "TRIM", "8.74", "0.91")},
             {"session_id": "s4", "ticker": "SESSION", "timestamp": "2026-11-25T15:00:00+00:00",
-             "transcript_text": "### 🎯 Actionable Recommendations\n* **[TRIM] UMAC** — sell 465 at limit $8.67"},
+             "transcript_text": "### 🎯 Actionable Recommendations\n* **[TRIM] UMAC** — sell 590 at limit $8.67"},
             {"session_id": "s5", "ticker": "UMAC", "timestamp": "2026-09-22T15:00:00+00:00", "transcript_text": "already scorable"},
         ]
         plan = bf.build_backfill(rows, {"UMAC"})

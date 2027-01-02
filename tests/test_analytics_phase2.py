@@ -44,7 +44,7 @@ class TestDeterministicSubEngines(unittest.TestCase):
             ],
             "local_storage_state": {
                 "mutable_state": {
-                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "9.12"}],
+                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "9.12"}],
                     "watched_tickers": [],
                 }
             },
@@ -68,7 +68,7 @@ class TestDeterministicSubEngines(unittest.TestCase):
         self.assertEqual(reg["source"], "python_deterministic")
         self.assertEqual(reg["Volatility_State"], "BEAR_VOLATILE")
         self.assertTrue(gex["spy_short_gamma"])
-        self.assertEqual(tech["positions"][0]["tranches"]["25pct"]["sell_shares"], 465)
+        self.assertEqual(tech["positions"][0]["tranches"]["25pct"]["sell_shares"], 590)
 
 
 class TestMandateAutoAlerting(unittest.TestCase):
@@ -81,7 +81,7 @@ class TestMandateAutoAlerting(unittest.TestCase):
                     "ticker": "UMAC",
                     "price": 8.70,
                     "valid_telemetry": True,
-                    "tranches": {"25pct": {"sell_shares": 465, "sweep_limit_usd": 8.66, "front_run_limit_usd": 8.68}},
+                    "tranches": {"25pct": {"sell_shares": 590, "sweep_limit_usd": 8.66, "front_run_limit_usd": 8.68}},
                     "triggered_mandates": [
                         {"rule_id": "MANDATE_52", "action": "MANDATORY_25PCT_SWEEP_TRIM", "trim_pct": 25, "severity": "critical", "detail": "SPY SHORT_GAMMA & -2.5% VWAP"},
                     ],
@@ -97,7 +97,7 @@ class TestMandateAutoAlerting(unittest.TestCase):
             ev1 = monitor.record_mandate_alerts(positions, market_status="OPEN", cooldown_sec=900, now_ts=1000.0)
             self.assertEqual(len(ev1), 1)
             self.assertEqual(ev1[0]["source"], "analytics")
-            self.assertIn("sell 465 sh (25%) limit ~$8.66", ev1[0]["message"])
+            self.assertIn("sell 590 sh (25%) limit ~$8.66", ev1[0]["message"])
 
             # Suppressed during 900s cooldown
             self.assertEqual(monitor.record_mandate_alerts(positions, market_status="OPEN", cooldown_sec=900, now_ts=1200.0), [])
@@ -998,7 +998,7 @@ class TestBacktesterAndSecEdgar(unittest.TestCase):
             "**HOLD**",
             "* **[TRIM] RCAT** — mention outside section is ignored $1.00",
             "### 🎯 Actionable Recommendations",
-            "* **[HOLD] UMAC** — Maintain 1,860 shares; stop at $8.71 (465 shares [25%] limit $8.67).",
+            "* **[HOLD] UMAC** — Maintain 2,360 shares; stop at $8.71 (590 shares [25%] limit $8.67).",
             "* **[TRIM] RCAT** — Sell 120 shares at limit $12.40.",
             "* **[WATCH] AMZN** — Inactive watchlist holding ($252.52).",
             "* **[LESSON] PORTFOLIO** — Tighten stops before PCE.",
@@ -1020,7 +1020,7 @@ class TestBacktesterAndSecEdgar(unittest.TestCase):
             def append_decision_log(self, entry, prepend=False, caller_role=None):
                 appended.append(entry)
 
-        text = "Agreement Score: 0.8\n### 🎯 Actionable Recommendations\n- **[TRIM] UMAC** — Sell 465 shares at $8.67."
+        text = "Agreement Score: 0.8\n### 🎯 Actionable Recommendations\n- **[TRIM] UMAC** — Sell 590 shares at $8.67."
         with patch.object(web_server, "get_persistence_service", return_value=FakeSvc()), \
                 patch("fetch_stocks.get_global_state_snapshot", return_value={
                     "tickers": [{
@@ -1907,8 +1907,8 @@ class TestBacktesterAndSecEdgar(unittest.TestCase):
             "EXECUTION_PAYLOAD": {
                 "risk_metrics": {"agreement_score_sa": 0.82, "agreement_score_basis": "debate"},
                 "portfolio_snapshot": [
-                    {"ticker": "MP", "shares": 15, "agreement_score_sa": 0.91},
-                    {"ticker": "UMAC", "shares": 1333, "agreement_score_sa": 0.68},
+                    {"ticker": "MP", "shares": 30, "agreement_score_sa": 0.91},
+                    {"ticker": "UMAC", "shares": 1200, "agreement_score_sa": 0.68},
                 ],
                 "recommendations": [
                     {"ticker": "KOPN", "action": "TRIM", "s_a": 0.77},

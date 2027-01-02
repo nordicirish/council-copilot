@@ -234,7 +234,7 @@ class TestSentinel1mAndPeakMode(unittest.TestCase):
             snap = {
                 "status": "OPEN",
                 "tickers": [{"ticker": "UMAC", "price": 10.40, "open": 10.00, "vwap": 10.10, "rsi": 72.0, "rvol": 1.4, "price_validity": "VALID", "freshness": "CURRENT"}],
-                "local_storage_state": {"mutable_state": {"unallocated_cash_eur": 9999.0, "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "9.12"}]}},
+                "local_storage_state": {"mutable_state": {"unallocated_cash_eur": 9999.0, "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "9.12"}]}},
             }
             fake_peak = {
                 "status": "ok",
@@ -254,7 +254,7 @@ class TestSentinel1mAndPeakMode(unittest.TestCase):
             self.assertIn("peak_zone", captured_prompts[0])
             self.assertIn("10.47", captured_prompts[0])
             self.assertNotIn("9999", captured_prompts[0])
-            self.assertNotIn("1860", captured_prompts[0])
+            self.assertNotIn("2360", captured_prompts[0])
         finally:
             tmp.cleanup()
 
@@ -332,7 +332,7 @@ class TestSentinel1mAndPeakMode(unittest.TestCase):
             frozen_snap = fetch_stocks.freeze_snapshot({
                 "status": "OPEN",
                 "tickers": [{"ticker": "UMAC", "price": 10.40, "open": 10.00, "vwap": 10.10, "rsi": 72.0, "rvol": 1.4, "price_validity": "VALID", "freshness": "CURRENT"}],
-                "local_storage_state": {"mutable_state": {"unallocated_cash_eur": 9999.0, "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "9.12"}]}},
+                "local_storage_state": {"mutable_state": {"unallocated_cash_eur": 9999.0, "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "9.12"}]}},
             })
             sentinel = AlertSentinel(
                 alert_monitor=monitor,

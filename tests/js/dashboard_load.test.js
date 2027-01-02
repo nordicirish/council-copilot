@@ -1451,34 +1451,34 @@ async function main() {
     });
     check('Arm buttons read the trigger price, with thousands separators', () => {
         const px = (s) => { const m = window.extractTriggerPrice(s); return m ? Number(m[1].replace(/,/g, '')) : null; };
-        assert.strictEqual(px('HOLD AVEX — Hold 110 shares ($1,741.54 / €1,606.29); AVOID adding at $15.83. If price breaches $15.69 VWAP, sell 27 shares'), 15.69);
-        assert.strictEqual(px('[STOP] DFTX — If price breaks below $33.83 VWAP, sell 59 shares (25%) limit $33.75'), 33.83);
+        assert.strictEqual(px('HOLD AVEX — Hold 90 shares ($1,424.70 / €1,314.10); AVOID adding at $15.83. If price breaches $15.69 VWAP, sell 22 shares'), 15.69);
+        assert.strictEqual(px('[STOP] DFTX — If price breaks below $33.83 VWAP, sell 40 shares (25%) limit $33.75'), 33.83);
         assert.strictEqual(px('WATCH REGN — Avoid entry at $998.86 (-0.53% below $1,004.20 VWAP)'), 998.86);
         assert.strictEqual(px('Re-evaluate on a VWAP reclaim above $1,004.27 with rVol'), 1004.27);
-        assert.strictEqual(px('TRIM AVEX — Limit sell 16 shares (15%) at $15.89 (staggered $15.89–$16.01)'), 15.89);
+        assert.strictEqual(px('TRIM AVEX — Limit sell 14 shares (15%) at $15.89 (staggered $15.89–$16.01)'), 15.89);
         assert.strictEqual(px('Stop at $12.43, then trail'), 12.43, 'a comma after the price must not truncate it');
         assert.strictEqual(
-            px('WATCH / REJECT IMMEDIATE BUY GOOG — Hold EUR 1,766.41 ($1,887.23) cash; only reconsider 6 sh (~$1,669) on a pullback to VWAP ($275.42) or a confirmed >= 1.50x volume breakout above $278.68'),
+            px('WATCH / REJECT IMMEDIATE BUY GOOG — Hold EUR 1,475.00 ($1,600.00) cash; only reconsider 6 sh (~$1,669) on a pullback to VWAP ($275.42) or a confirmed >= 1.50x volume breakout above $278.68'),
             275.42,
             'pullback to VWAP should win over cash balance',
         );
         assert.strictEqual(
-            px('Hold EUR 1,766.41 ($1,887.23) cash; breakout above $278.68'),
+            px('Hold EUR 1,475.00 ($1,600.00) cash; breakout above $278.68'),
             278.68,
             'breakout above should win over cash balance',
         );
-        assert.strictEqual(px('Hold ($1,887.23) cash'), null, 'cash-only amount must not be armed');
+        assert.strictEqual(px('Hold ($1,600.00) cash'), null, 'cash-only amount must not be armed');
         assert.strictEqual(px('no price here'), null);
     });
     check('Council report: Stage 0 audit collapsed, compute-tier line dropped, brief and telemetry kept', () => {
         const chat = window.chatUI;
         const md = [
             '### 🚨 Alerts & Risk Warnings', '- [WARNING] Pre-Payrolls Macro Shield Active', '',
-            '### 🎯 Actionable Recommendations', '- **HOLD UMAC** — If price breaches $12.43 VWAP, sell 357 sh', '',
+            '### 🎯 Actionable Recommendations', '- **HOLD UMAC** — If price breaches $12.43 VWAP, sell 310 sh', '',
             '🖥️ **Active Compute Tier:** Gemini 4 Hydrogen (High)', '',
             '### 🏁 Final Council Decision', 'HOLD', '',
             '### 🔍 Stage 0 Boot Sequence Audit', '**Baseline Sync:** UMAC $12.72 (Proof: (12.72 - 10.98) / 10.98 = +15.80%)', '',
-            '### 📊 Active Telemetry & Suggested Sell Quantities', 'UMAC (Holding: 1431 shares): T1 $13.56',
+            '### 📊 Active Telemetry & Suggested Sell Quantities', 'UMAC (Holding: 1240 shares): T1 $13.56',
         ].join('\n');
         chat.appendMessage('ai', md, false);
         const msg = chat.messages.lastElementChild;
@@ -2737,7 +2737,7 @@ async function main() {
                 : {
                     regime: { volatility_state: 'BEAR_VOLATILE', strategy_permissibility: {} },
                     global_vetoes: [],
-                    positions: [{ ticker: 'UMAC', price: 9.52, sweep_limit_usd: 9.47, tranches: { '25pct': { sell_shares: 465 }, '50pct': { sell_shares: 930 } }, triggered_mandates: [] }],
+                    positions: [{ ticker: 'UMAC', price: 9.52, sweep_limit_usd: 9.47, tranches: { '25pct': { sell_shares: 590 }, '50pct': { sell_shares: 1180 } }, triggered_mandates: [] }],
                     watchlist_signals: [],
                 };
             return { ok: true, status: 200, json: async () => body };
@@ -2761,13 +2761,13 @@ async function main() {
     const clearedAwaitingAfterPoll = Boolean(
         quantPanelEl
         && !quantPanelEl.textContent.includes('awaiting live price')
-        && quantPanelEl.textContent.includes('465sh')
+        && quantPanelEl.textContent.includes('590sh')
         && quantPanelEl.textContent.includes('$9.47')
     );
     window.fetch = origQuantFetch;
     check('Quant Analytics auto-resync: pollData updates UMAC awaiting live price once /api/data receives VALID quote', () => {
         assert.strictEqual(showedAwaitingInitially, true, 'Expected initial unpriced /api/analytics to show awaiting live price');
-        assert.strictEqual(clearedAwaitingAfterPoll, true, 'Expected pollData() with live UMAC quote to re-fetch /api/analytics and render 465sh / $9.47');
+        assert.strictEqual(clearedAwaitingAfterPoll, true, 'Expected pollData() with live UMAC quote to re-fetch /api/analytics and render 590sh / $9.47');
     });
 
     const sentProvSel = window.document.getElementById('sentinel-provider-select');
@@ -3564,12 +3564,12 @@ async function main() {
     const edBuyId = 'b'.repeat(32);
     const edSellId = 'c'.repeat(32);
     const edTrades = [
-        { trade_id: edSellId, ticker: 'AVEX', side: 'SELL', shares: '16', price_usd: '16.87', eurusd_rate: '1.0827',
-          executed_at_utc: '2026-12-03T15:50:46Z', shares_after: '94', wac_eur_before: '15.36', wac_eur_after: '15.36',
-          cash_eur_before: '100.00', cash_eur_after: '349.30', realized_pnl_eur: '3.54' },
-        { trade_id: edBuyId, ticker: 'AVEX', side: 'BUY', shares: '110', price_usd: '15.36', eurusd_rate: '1.0859',
-          executed_at_utc: '2026-12-02T15:01:00Z', shares_after: '110', wac_eur_after: '14.1449',
-          cash_eur_before: '1656.00', cash_eur_after: '100.00' },
+        { trade_id: edSellId, ticker: 'AVEX', side: 'SELL', shares: '20', price_usd: '16.87', eurusd_rate: '1.0827',
+          executed_at_utc: '2026-12-03T15:50:46Z', shares_after: '80', wac_eur_before: '15.36', wac_eur_after: '15.36',
+          cash_eur_before: '100.00', cash_eur_after: '411.63', realized_pnl_eur: '4.43' },
+        { trade_id: edBuyId, ticker: 'AVEX', side: 'BUY', shares: '100', price_usd: '15.36', eurusd_rate: '1.0859',
+          executed_at_utc: '2026-12-02T15:01:00Z', shares_after: '100', wac_eur_after: '14.1449',
+          cash_eur_before: '1514.50', cash_eur_after: '100.00' },
     ];
     window.renderTrades(edTrades);
     const edButtons = [...window.document.querySelectorAll('#trades-body .trade-edit-btn')].map((b) => b.dataset.trade);
@@ -3588,7 +3588,7 @@ async function main() {
             edPuts.push({ url: String(url), body: JSON.parse(opts.body) });
             return { ok: true, status: 200, json: async () => ({
                 status: 'success', holding_updated: true, cash_updated: false,
-                trade: { ...edTrades[0], wac_eur_before: '14.1449', wac_eur_after: '14.1449', realized_pnl_eur: '22.98' },
+                trade: { ...edTrades[0], wac_eur_before: '14.1449', wac_eur_after: '14.1449', realized_pnl_eur: '28.73' },
             }) };
         }
         return edFetch(url, opts);
@@ -3610,12 +3610,12 @@ async function main() {
         assert.deepStrictEqual(edButtons, [edSellId, edBuyId], 'both sells and buys offer Edit');
         assert(edOpened, 'the edit form opens under the trade');
         assert.strictEqual(edPrefillPrice, '16.87');
-        assert(/Realized P&L: ▲ \+€3\.54 → ▲ \+€22\.98/.test(edPreview), edPreview);
+        assert(/Realized P&L: ▲ \+€4\.43 → ▲ \+€28\.73/.test(edPreview), edPreview);
         assert.strictEqual(edPuts.length, 1);
         assert.strictEqual(edPuts[0].url, `/api/trades/${edSellId}`);
         assert.strictEqual(edPuts[0].body.wac_eur_before, '14.1449');
         assert.strictEqual(edPuts[0].body.apply_to_portfolio, true);
-        assert(/Updated: Sell 16 AVEX @ \$16\.87/.test(edFeedback), edFeedback);
+        assert(/Updated: Sell 20 AVEX @ \$16\.87/.test(edFeedback), edFeedback);
         assert(edClosed, 'the form closes after saving');
         assert(/up to 4 decimals/.test(edBadMsg), edBadMsg);
         assert(edCancelled, 'Cancel closes the form');
@@ -5016,13 +5016,13 @@ async function main() {
             assert(tailMeta.includes('NOQUOTE'), `expected unpriced excluded ticker, got ${tailMeta}`);
         });
 
-        const armDirBad = window.chatUI._resolveTriggerDirection('GOOG', 1887.23, { recommendations: [] });
+        const armDirBad = window.chatUI._resolveTriggerDirection('GOOG', 1600.00, { recommendations: [] });
         const armDirGood = window.chatUI._resolveTriggerDirection('GOOG', 295.0, { recommendations: [] });
         check('Stage 1 F-13: Chat Arm trigger direction rejects targets outside [0.5x, 2.0x] spot', () => {
             window.latestTickersMap = Object.assign(window.latestTickersMap || {}, {
                 GOOG: { ticker: 'GOOG', price: 287.81, price_validity: 'VALID', freshness: 'CURRENT' },
             });
-            const bad = window.chatUI._resolveTriggerDirection('GOOG', 1887.23, null);
+            const bad = window.chatUI._resolveTriggerDirection('GOOG', 1600.00, null);
             const good = window.chatUI._resolveTriggerDirection('GOOG', 295.0, null);
             assert.strictEqual(bad, null, `expected null for far-from-spot target, got ${bad}`);
             assert.strictEqual(good, '>=', `expected >= for valid target above spot, got ${good}`);

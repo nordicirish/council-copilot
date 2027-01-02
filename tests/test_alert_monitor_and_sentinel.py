@@ -148,11 +148,11 @@ class TestAlertMonitor(unittest.TestCase):
         self.assertEqual(len(structured), 1)
         self.assertEqual(structured[0]["ticker"], "UMAC")
 
-        # JSON alert_triggers must reject implausible price targets outside [0.5x, 2.0x] spot (e.g. GOOG $1887.23 vs $287.81)
+        # JSON alert_triggers must reject implausible price targets outside [0.5x, 2.0x] spot (e.g. GOOG $1600.00 vs $287.81)
         implausible_payload = json.dumps({
             "EXECUTION_PAYLOAD": {
                 "alert_triggers": [
-                    {"ticker": "GOOG", "metric": "price", "op": ">=", "target": 1887.23, "label": "Notional leak"},
+                    {"ticker": "GOOG", "metric": "price", "op": ">=", "target": 1600.00, "label": "Notional leak"},
                     {"ticker": "GOOG", "metric": "price", "op": ">=", "target": 295.0, "label": "Valid breakout"},
                 ],
             }
@@ -339,7 +339,7 @@ class TestAlertMonitor(unittest.TestCase):
         payload = json.dumps({
             "EXECUTION_PAYLOAD": {
                 "state_context": {"directive": "HOLD"},
-                "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "12.6"}],
+                "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "12.6"}],
                 "forensic_intelligence": {
                     "trailing_stop_audit": [
                         {"ticker": "UMAC", "recommended_action": "HOLD_MONITOR_STOP", "trim_shares": 0}
@@ -354,7 +354,7 @@ class TestAlertMonitor(unittest.TestCase):
 
         prose_hold = (
             "### 🎯 Actionable Recommendations\n"
-            "1. **Maintain Defensive HOLD on UMAC (1,860 Shares):** Retain current position intact. Do not initiate any sell orders while above VWAP.\n"
+            "1. **Maintain Defensive HOLD on UMAC (2,360 Shares):** Retain current position intact. Do not initiate any sell orders while above VWAP.\n"
             "- **[HOLD] AMZN** — Keep current allocation.\n"
         )
         self.assertEqual(
@@ -365,7 +365,7 @@ class TestAlertMonitor(unittest.TestCase):
         # Fail closed when a defensive TRIM is present for UMAC
         conflict_prose = (
             "### 🎯 Actionable Recommendations\n"
-            "- **[TRIM] UMAC** — Sell 465 shares at $8.67.\n"
+            "- **[TRIM] UMAC** — Sell 590 shares at $8.67.\n"
         )
         self.assertEqual(
             extract_hold_tickers_from_chat(conflict_prose, raw_payload_json=payload, known_tickers={"UMAC"}),
@@ -1104,7 +1104,7 @@ class TestAlertAccuracyFixes(unittest.TestCase):
             "- DFTX trim near $34.82 on bounce.",
             "- REGN reclaim above $1,029.01 confirms strength.",
             "- AVOID FRVO — below $17.99 VWAP with weak volume.",
-            "- WATCH GOOG — breakout above $1,887.23 cash buffer.",
+            "- WATCH GOOG — breakout above $1,600.00 cash buffer.",
             "- UMAC breakout above $12.00 on volume.",
             "- HOLD AVEX — stop below $17.00 on close.",
             "- WATCH KOPN — stop below $2.20 on close.",
@@ -1116,7 +1116,7 @@ class TestAlertAccuracyFixes(unittest.TestCase):
                 "DFTX": 34.87,   # >= 34.82 (already passed) -> skipped
                 "REGN": 1029.90, # >= 1029.01 (already passed) -> skipped
                 "FRVO": 17.89,   # AVOID line + unheld + <= 17.99 -> skipped
-                "GOOG": 279.00,  # 1887.23 > 2x spot -> skipped
+                "GOOG": 279.00,  # 1600.00 > 2x spot -> skipped
                 "UMAC": 11.50,   # valid upcoming breakout -> crosses_above
                 "AVEX": 18.14,   # held, valid downside stop -> crosses_below
                 "KOPN": 2.78,    # unheld downside stop -> skipped

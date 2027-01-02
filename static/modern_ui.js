@@ -51,7 +51,7 @@ window.stripRuleReferences = stripRuleReferences;
 
 // Price for a recommendation's 🔔 Arm button. Prefers an explicit trigger phrase ("if price breaches $15.69",
 // "breaks below $33.83", "reclaim above $1,004.27") over the first $ amount, which is often a position value
-// ("$1,741.54"); accepts thousands separators. Returns a match whose [1] is the price text (commas kept).
+// ("$1,424.70"); accepts thousands separators. Returns a match whose [1] is the price text (commas kept).
 const _PRICE_SRC = String.raw`\$((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)`;
 const _TRIGGER_PRICE_RE = new RegExp(
     String.raw`\b(?:breach(?:es|ed)?|breaks?\s+(?:below|above)|breakout\s+above|pullback\s+to(?:\s+VWAP)?\s*\(?|(?:drops?|falls?|closes?)\s+below|rises?\s+above|reclaim(?:s|ed)?(?:\s+above)?|loses?)\s*(?:of\s+|the\s+)?`

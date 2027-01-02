@@ -16,7 +16,8 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 - New same-day timing score: the price move from each call until the next change or the regular close (13:00 on half days), and whether it covered trading costs. Conditional sells and calls without a current price are left out and counted.
 - Headline hit rate, averages and the confidence range now give each stock the same weight per day. The card shows calls and stock-days, and the review prompt explains both.
 - Lesson search and Sell Signals vs Holding still use the first call of each type per day.
-- A sell with a price limit is no longer read as conditional because its explanation mentions another price ("ahead of the $34.09 stop") or a later step for the remaining shares. Such sells now get a same-day timing score. Five-day scores and stored price levels are unchanged.
+- A sell with a price limit is no longer read as conditional because its explanation mentions another price ("ahead of the $51.90 stop") or a later step for the remaining shares. Such sells now get a same-day timing score. Five-day scores and stored price levels are unchanged.
+- Sells worded as waiting ("on a break below", "as soon as", "should it") stay conditional. Test examples use made-up figures.
 - Backtest rule A-1 in `gem_trading_rules/rules_reference.md` now allows this exception (Owner request). No trading threshold or mandate changed.
 
 ### Fix: the review no longer reports old data gaps as a current fault (`python/decision_backtester.py`, `prompts/review_log_prompt.txt`)

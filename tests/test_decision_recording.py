@@ -228,7 +228,7 @@ class TestPriceTerms(unittest.TestCase):
 
     def test_prescribed_format_bullets(self):
         cases = [
-            ("- **[TRIM] UMAC** — If <= $8.75, sell 465 sh (25%) limit ~$8.73 (~$4,060; leaves 1,395 sh) — short gamma",
+            ("- **[TRIM] UMAC** — If <= $8.75, sell 590 sh (25%) limit ~$8.73 (~$5,151; leaves 1,770 sh) — short gamma",
              "CONDITIONAL", {"trigger": "8.75", "limit": "8.73"}, 9.00, "AWAITING_TRIGGER"),
             ("- **[ADD] NVDA** — limit $120.50, buy 10 sh (2%), stop $112", "LIMIT",
              {"limit": "120.50", "stop": "112"}, 120.0, "CONDITION_MET"),
@@ -383,7 +383,7 @@ class TestPriceTerms(unittest.TestCase):
 
     def test_counts_after_a_price_are_not_ranges(self):
         for bullet, levels in (
-            ("- [SELL] NVDA — sell at limit $8.73 — 1,395 sh", {"limit": "8.73"}),
+            ("- [SELL] NVDA — sell at limit $8.73 — 1,500 sh", {"limit": "8.73"}),
             ("- [TRIM] NVDA — limit $130 - 3 tranches", {"limit": "130"}),
             ("- [TRIM] NVDA — limit $130-3 tranches", {"limit": "130"}),
             ("- [TRIM] NVDA — sell above $130 — 1 of 3", {"trigger": "130"}),
@@ -410,28 +410,38 @@ class TestPriceTerms(unittest.TestCase):
 
     def test_a_price_in_the_reason_does_not_make_a_limit_sell_conditional(self):
         plain = [
-            ("Sell 5 sh (25%) passive limit $34.12 (~$170 est.; leaves 15 sh) — protective trim ahead of the $34.09 stop.", {"limit": "34.12", "trigger": "34.09"}),
-            ("Sell 5 sh limit $34.12 — failing to reclaim $35.20 VWAP post-10:30", {"limit": "34.12", "trigger": "35.20"}),
-            ("Sell 5 sh limit $34.12 — honor the alert into the bounce (escalate to 50% if $33 breaks)", {"limit": "34.12", "trigger": "33"}),
-            ("At $34.12 limit (sweep $34.05 if unfilled), sell 5 sh — intraday ceiling", {"limit": "34.12"}),
-            ("Sell 5 sh (50%) limit $34.12–$34.40 and exit remainder if price breaks below $33 — breakdown", {"limit": "34.12", "trigger": "33"}),
+            ("Sell 5 sh (25%) limit $52.40 — ahead of the $51.90 stop.", {"limit": "52.40", "trigger": "51.90"}),
+            ("Sell 5 sh limit $52.40 — failing to reclaim $53.10 VWAP post-10:30", {"limit": "52.40", "trigger": "53.10"}),
+            ("Sell 5 sh limit $52.40 — weak volume (escalate to half if $50 breaks)", {"limit": "52.40", "trigger": "50"}),
+            ("At $52.40 limit (sweep $52.30 if unfilled), sell 5 sh — resistance", {"limit": "52.40"}),
+            ("Sell 5 sh (50%) limit $52.40–$52.80 and exit remainder if price breaks below $50 — breakdown", {"limit": "52.40", "trigger": "50"}),
         ]
         for body, levels in plain:
             with self.subTest(body=body):
-                self.check(f"- **[TRIM] UMAC** — {body}", "LIMIT", levels, 34.20, "CONDITION_MET")
-                self.check(f"- **[TRIM] UMAC** — {body}", "LIMIT", levels, 34.00, "AWAITING_TRIGGER")
+                self.check(f"- **[TRIM] NVDA** — {body}", "LIMIT", levels, 52.60, "CONDITION_MET")
+                self.check(f"- **[TRIM] NVDA** — {body}", "LIMIT", levels, 52.10, "AWAITING_TRIGGER")
         waiting = [
-            "If <= $34.50, sell 5 sh limit $34.12 — breakdown",
-            "Sell 5 sh limit $34.12 on verified negative delta below $34.50 VWAP — cuts risk",
-            "Sell 5 sh limit $34.12 — only if it breaks below $34.09",
-            "Sell 5 sh limit $34.12 — once it closes below $34.09",
-            "Sell 5 sh limit $34.12 — unless it reclaims above $35",
-            "Resting limit sell 5 sh at $36 for T1, or sell the same 5 sh if price breaks below $34.09 — harvest",
-            "Sell remaining 5 sh limit $34.12 if it drops below $34.09 — exit",
+            "If <= $53.00, sell 5 sh limit $52.40 — breakdown",
+            "Sell 5 sh limit $52.40 on confirmed weakness below $53.00 — cuts risk",
+            "Sell 5 sh limit $52.40 — only if it breaks below $51.90",
+            "Sell 5 sh limit $52.40 — once it closes below $51.90",
+            "Sell 5 sh limit $52.40 — unless it reclaims above $54",
+            "Resting limit sell 5 sh at $55 for T1, or sell the same 5 sh if price breaks below $51.90 — harvest",
+            "Sell remaining 5 sh limit $52.40 if it drops below $51.90 — exit",
+            "Sell 5 sh limit $52.40 — on a break below $51.90",
+            "Sell 5 sh limit $52.40 — upon breach of $51.90 stop",
+            "Sell 5 sh limit $52.40 — as soon as it breaks below $51.90",
+            "Sell 5 sh limit $52.40 — should it break below $51.90",
+            "Sell 5 sh limit $52.40 — triggers below $51.90",
+            "Sell 5 sh limit $52.40 and exit the rest at $50. Only act if it closes below $51.90",
+            "Sell 5 sh limit $52.40 and exit the rest at $50 - only below $51.90",
+            "Sell 5 sh limit $52.40 to trim remaining exposure once it breaks $51.90 — exit",
+            "Sell 5 sh limit $52.40 on escalation below $51.90 — cuts risk",
+            "Sell 5 sh limit $52.40 unless it reclaims VWAP — ahead of the $51.90 stop",
         ]
         for body in waiting:
             with self.subTest(body=body):
-                self.check(f"- **[TRIM] UMAC** — {body}", "CONDITIONAL", one(f"- **[TRIM] UMAC** — {body}")["levels"])
+                self.check(f"- **[TRIM] NVDA** — {body}", "CONDITIONAL", one(f"- **[TRIM] NVDA** — {body}")["levels"])
 
     def test_sell_now_keeps_its_protective_stop_as_a_stop(self):
         self.check("- [TRIM] NVDA — 25% now, stop $92 on the rest", "UNCONDITIONAL", {"stop": "92"}, 120, "NO_CONDITION")

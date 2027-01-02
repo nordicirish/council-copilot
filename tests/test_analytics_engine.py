@@ -123,23 +123,23 @@ class TestRegimeAndSizing(unittest.TestCase):
     def test_exact_decimal_trim_sizing_and_proofs(self):
         res = compute_position_tranches(
             ticker="UMAC",
-            shares_raw="1860",
+            shares_raw="2360",
             wac_raw="9.12",
             price_raw="8.80",
             prev_close_raw="9.50",
             eurusd_rate_raw="1.10",
         )
-        self.assertEqual(res["shares"], 1860)
-        self.assertEqual(res["tranches"]["25pct"]["sell_shares"], 465)
-        self.assertEqual(res["tranches"]["25pct"]["remaining_shares"], 1395)
-        self.assertEqual(res["tranches"]["15pct"]["sell_shares"], 279)
-        self.assertEqual(res["tranches"]["15pct"]["remaining_shares"], 1581)
-        self.assertEqual(res["tranches"]["50pct"]["sell_shares"], 930)
-        self.assertEqual(res["tranches"]["50pct"]["remaining_shares"], 930)
+        self.assertEqual(res["shares"], 2360)
+        self.assertEqual(res["tranches"]["25pct"]["sell_shares"], 590)
+        self.assertEqual(res["tranches"]["25pct"]["remaining_shares"], 1770)
+        self.assertEqual(res["tranches"]["15pct"]["sell_shares"], 354)
+        self.assertEqual(res["tranches"]["15pct"]["remaining_shares"], 2006)
+        self.assertEqual(res["tranches"]["50pct"]["sell_shares"], 1180)
+        self.assertEqual(res["tranches"]["50pct"]["remaining_shares"], 1180)
         self.assertAlmostEqual(res["tranches"]["25pct"]["sweep_limit_usd"], 8.76, places=2)
         self.assertAlmostEqual(res["tranches"]["25pct"]["front_run_limit_usd"], 8.78, places=2)
-        self.assertAlmostEqual(res["tranches"]["25pct"]["est_proceeds_usd"], 4092.00, places=2)
-        self.assertAlmostEqual(res["tranches"]["25pct"]["est_proceeds_eur"], 3720.00, places=2)
+        self.assertAlmostEqual(res["tranches"]["25pct"]["est_proceeds_usd"], 5192.00, places=2)
+        self.assertAlmostEqual(res["tranches"]["25pct"]["est_proceeds_eur"], 4720.00, places=2)
         self.assertIn("Proof:", res["math_proof"])
         self.assertIn("Proof:", res["fx_proof"])
 
@@ -152,7 +152,7 @@ class TestRegimeAndSizing(unittest.TestCase):
         plain = {
             "status": "OPEN",
             "tickers": [_tick("UMAC", 8.25), _tick("^VIX", 31.0), _tick("SPY", 704.0)],
-            "local_storage_state": {"portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "12.60"}]},
+            "local_storage_state": {"portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "12.60"}]},
         }
         frozen = fetch_stocks.freeze_snapshot(plain)  # exactly how publish_global_state_snapshot freezes it
         self.assertNotIsInstance(frozen, dict)
@@ -187,7 +187,7 @@ class TestRegimeAndSizing(unittest.TestCase):
         fx_snapshot = fx_rates.fx_public(quote)
         self.assertNotIn("eurusd_rate", fx_snapshot)
         state = {"status": "OPEN", "tickers": [_tick("UMAC", 8.25)]}
-        ssot = {"portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "12.60"}]}
+        ssot = {"portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "12.60"}]}
         pos = AnalyticsEngine().evaluate(state, ssot=ssot, fx_info=fx_snapshot)["positions"][0]
         self.assertAlmostEqual(pos["unrealized_pnl_pct"], -40.31, places=2)
         self.assertIsNotNone(pos["market_value_eur"])
@@ -197,20 +197,20 @@ class TestRegimeAndSizing(unittest.TestCase):
     def test_pnl_converts_eur_wac_to_usd_cost_basis(self):
         # WAC €12.60 at 1.097 USD/EUR = $13.8222/share; spot $8.25 (USD).
         res = compute_position_tranches(
-            ticker="UMAC", shares_raw="1860", wac_raw="12.60", price_raw="8.25", eurusd_rate_raw="1.097",
+            ticker="UMAC", shares_raw="2360", wac_raw="12.60", price_raw="8.25", eurusd_rate_raw="1.097",
         )
         self.assertAlmostEqual(res["wac_usd"], 13.8222, places=4)
-        self.assertAlmostEqual(res["cost_basis_usd"], 25709.29, places=2)   # 1860 × 12.60 × 1.097
-        self.assertAlmostEqual(res["market_value_usd"], 15345.00, places=2)
-        self.assertAlmostEqual(res["unrealized_pnl_usd"], -10364.29, places=2)
+        self.assertAlmostEqual(res["cost_basis_usd"], 32620.39, places=2)   # 2360 × 12.60 × 1.097
+        self.assertAlmostEqual(res["market_value_usd"], 19470.00, places=2)
+        self.assertAlmostEqual(res["unrealized_pnl_usd"], -13150.39, places=2)
         self.assertAlmostEqual(res["unrealized_pnl_pct"], -40.31, places=2)  # not -34.52 (EUR WAC read as USD)
 
         # No fresh FX quote: P&L is unknown rather than computed at a guessed rate.
-        no_fx = compute_position_tranches(ticker="UMAC", shares_raw="1860", wac_raw="12.60", price_raw="8.25")
+        no_fx = compute_position_tranches(ticker="UMAC", shares_raw="2360", wac_raw="12.60", price_raw="8.25")
         self.assertIsNone(no_fx["unrealized_pnl_usd"])
         self.assertIsNone(no_fx["unrealized_pnl_pct"])
         self.assertIsNone(no_fx["cost_basis_usd"])
-        self.assertAlmostEqual(no_fx["market_value_usd"], 15345.00, places=2)
+        self.assertAlmostEqual(no_fx["market_value_usd"], 19470.00, places=2)
 
 
 class TestAfterHoursValuation(unittest.TestCase):
@@ -264,7 +264,7 @@ class TestDeterministicMandatesAndTrackers(unittest.TestCase):
         self.engine = AnalyticsEngine()
         self.ssot = {
             "mutable_state": {
-                "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "9.12"}],
+                "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "9.12"}],
                 "watched_tickers": ["AMZN"],
             }
         }
@@ -507,7 +507,7 @@ class TestAnalyticsApiRoute(unittest.TestCase):
             ],
             "local_storage_state": {
                 "mutable_state": {
-                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "1860", "wac": "9.12"}],
+                    "portfolio_snapshot": [{"ticker": "UMAC", "shares": "2360", "wac": "9.12"}],
                     "watched_tickers": [],
                 }
             },
@@ -522,7 +522,7 @@ class TestAnalyticsApiRoute(unittest.TestCase):
         body = res.json()
         self.assertEqual(body["regime"]["volatility_state"], "BEAR_VOLATILE")
         self.assertGreaterEqual(len(body["global_vetoes"]), 2)
-        self.assertEqual(body["positions"][0]["tranches"]["25pct"]["sell_shares"], 465)
+        self.assertEqual(body["positions"][0]["tranches"]["25pct"]["sell_shares"], 590)
 
     def test_classify_regime_ignores_stale_or_invalid_macro_rows(self):
         stale = classify_regime(

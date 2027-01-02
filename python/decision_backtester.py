@@ -402,15 +402,23 @@ _CONDITION_RE = re.compile(
     re.IGNORECASE,
 )
 # "Sell 5 sh limit $12 — why": the order, then the reason. A price range has no spaces around its dash.
-_ORDER_REASON_CUT_RE = re.compile(r"\s+[-–—]+\s+")
+_ORDER_REASON_CUT_RE = re.compile(r"\s[-–—]+\s")
 # Wording about shares that are left, or an order that did not fill. It does not delay the order itself.
 _LATER_SELL_RE = re.compile(
-    r"\b(?:escalat\w*|(?:exit|sell|trim|cut|stop)\s+(?:the\s+|any\s+)?(?:remainder|remaining|rest|balance)|fuller\s+(?:cut|exit))\b"
-    r"(?:[^;,()–—]|,(?=\d{3}))*"
+    r"(?:\b(?:and|then)\s+|[(;,]\s*)"
+    r"(?:escalate\s+to|(?:exit|sell|trim|cut|stop)\s+(?:the\s+|any\s+)?(?:remainder|remaining|rest|balance)|fuller\s+(?:cut|exit))\b"
+    r"(?:(?!\.\s|\s-+\s)[^;,()–—]|,(?=\d{3}))*"
     r"|\bif\s+(?:still\s+)?(?:unfilled|not\s+filled)\b",
     re.IGNORECASE,
 )
-_REASON_CONDITION_RE = re.compile(rf"{_CONDITION_RE.pattern}|\b(?:unless|until|assuming|subject\s+to)\b", re.IGNORECASE)
+# Any sign that the sell waits. Wide on purpose: a doubtful sell stays conditional.
+_SELL_WAITS_RE = re.compile(
+    rf"{_CONDITION_RE.pattern}|\b(?:unless|until|till|assuming|subject\s+to|whenever|as\s+soon\s+as|in\s+case|only|wait\w*|should"
+    r"|trigger\w*|activat\w*|conditional\w*"
+    r"|(?:on|upon|after|following)\s+(?:(?:an?|the|any|verified|confirmed|further|clean|decisive|hourly|daily)\s+)*"
+    r"(?:break\w*|breach\w*|loss|los(?:es?|ing)|clos\w+|drops?|falls?|moves?|slips?|dips?|reject\w*|fail\w*|cross\w*|touch\w*))\b",
+    re.IGNORECASE,
+)
 _EXIT_CLAUSE_RE = re.compile(rf"{_STOP_RE.pattern}|\b(?:sell|trim|exit|cut)\b", re.IGNORECASE)
 # What makes a buy immediate. Anything else that is not empty is unclear, and an unclear buy is never scored.
 _NOW_RE = re.compile(r"(?<!for )\b(?:now|immediately)\b|\bat\s+(?:the\s+)?market\b|\bmarket\s+order\b", re.IGNORECASE)
@@ -569,26 +577,20 @@ def _is_trade_value(before: str, context: str, suffix: str) -> bool:
 def _is_plain_limit_sell(action: str, body: str) -> bool:
     """Whether a sell's own order is only a price limit, and the other prices are its reason or a later step.
 
-    "Sell 5 sh limit $34.12 — ahead of the $34.09 stop" is one; "... — only if it breaks $34.09" is not.
+    "Sell 5 sh limit $52.40 — ahead of the $51.90 stop" is one; "... — only if it breaks $51.90" is not.
     """
-    order, *reason = [part for part in _ORDER_REASON_CUT_RE.split(_LATER_SELL_RE.sub(" ", body)) if part.strip()] or [""]
-    if len(order) >= len(body.strip()) or any(_REASON_CONDITION_RE.search(part) for part in reason):
+    text = _LATER_SELL_RE.sub(" ", body)
+    order = next((part for part in _ORDER_REASON_CUT_RE.split(text) if part.strip()), "")
+    if len(order) >= len(body.strip()) or _SELL_WAITS_RE.search(text):
         return False
-    return _read_price_terms(action, order).get("price_condition") == "LIMIT"
+    levels, _, _ = _read_levels(action, order)
+    return "limit" in levels and "trigger" not in levels
 
 
-def _read_price_terms(action: str, body: str, waiting: bool = False, now: bool = False) -> Dict[str, Any]:
-    """Price terms a recommendation states: `levels` by role (exact decimal strings), `trigger_op`, `price_condition`.
-
-    price_condition is CONDITIONAL (waits for something), LIMIT (only a price limit), UNCLEAR (the wording does
-    not say) or UNCONDITIONAL, and is given only for buy-side and sell-side actions. A LIMIT sell may still list a
-    trigger that its reason mentions. A buy is UNCONDITIONAL only
-    when it reads as immediate: no text, a size, or "now". A stop or target is never taken as the entry price.
-    """
+def _read_levels(action: str, body: str) -> Tuple[Dict[str, str], Optional[str], bool]:
+    """(price levels by role, trigger comparator, whether a price was left unexplained) stated in `body`."""
     sell_side = action in SELL_SIDE_ACTIONS
     sell_now = sell_side and bool(_NOW_RE.search(body))
-    if not sell_side:
-        body = _STOP_THEN_WAIT_RE.sub(r"\1; ", body)
     levels: Dict[str, str] = {}
     trigger_op: Optional[str] = None
     unexplained = bool(re.search(r"\$\s?\d{7,}", body))
@@ -621,6 +623,20 @@ def _read_price_terms(action: str, body: str, waiting: bool = False, now: bool =
         levels[role] = amount
         if role == "trigger":
             trigger_op = op
+    return levels, trigger_op, unexplained
+
+
+def _read_price_terms(action: str, body: str, waiting: bool = False, now: bool = False) -> Dict[str, Any]:
+    """Price terms a recommendation states: `levels` by role (exact decimal strings), `trigger_op`, `price_condition`.
+
+    price_condition is CONDITIONAL (waits for something), LIMIT (only a price limit), UNCLEAR (the wording does
+    not say) or UNCONDITIONAL, and is given only for buy-side and sell-side actions. A LIMIT sell may still list a
+    trigger that its reason mentions. A buy is UNCONDITIONAL only when it reads as immediate: no text, a size, or "now". A stop or target is never taken as the entry price.
+    """
+    sell_side = action in SELL_SIDE_ACTIONS
+    if not sell_side:
+        body = _STOP_THEN_WAIT_RE.sub(r"\1; ", body)
+    levels, trigger_op, unexplained = _read_levels(action, body)
     out: Dict[str, Any] = {"levels": levels}
     if trigger_op:
         out["trigger_op"] = trigger_op
