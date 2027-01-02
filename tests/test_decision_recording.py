@@ -408,6 +408,31 @@ class TestPriceTerms(unittest.TestCase):
                 self.assertEqual((item["price_condition"], item["levels"]["target"]), ("UNCONDITIONAL", "150"), item)
                 self.assertNotIn("limit", item["levels"])
 
+    def test_a_price_in_the_reason_does_not_make_a_limit_sell_conditional(self):
+        plain = [
+            ("Sell 5 sh (25%) passive limit $34.12 (~$170 est.; leaves 15 sh) — protective trim ahead of the $34.09 stop.", {"limit": "34.12", "trigger": "34.09"}),
+            ("Sell 5 sh limit $34.12 — failing to reclaim $35.20 VWAP post-10:30", {"limit": "34.12", "trigger": "35.20"}),
+            ("Sell 5 sh limit $34.12 — honor the alert into the bounce (escalate to 50% if $33 breaks)", {"limit": "34.12", "trigger": "33"}),
+            ("At $34.12 limit (sweep $34.05 if unfilled), sell 5 sh — intraday ceiling", {"limit": "34.12"}),
+            ("Sell 5 sh (50%) limit $34.12–$34.40 and exit remainder if price breaks below $33 — breakdown", {"limit": "34.12", "trigger": "33"}),
+        ]
+        for body, levels in plain:
+            with self.subTest(body=body):
+                self.check(f"- **[TRIM] UMAC** — {body}", "LIMIT", levels, 34.20, "CONDITION_MET")
+                self.check(f"- **[TRIM] UMAC** — {body}", "LIMIT", levels, 34.00, "AWAITING_TRIGGER")
+        waiting = [
+            "If <= $34.50, sell 5 sh limit $34.12 — breakdown",
+            "Sell 5 sh limit $34.12 on verified negative delta below $34.50 VWAP — cuts risk",
+            "Sell 5 sh limit $34.12 — only if it breaks below $34.09",
+            "Sell 5 sh limit $34.12 — once it closes below $34.09",
+            "Sell 5 sh limit $34.12 — unless it reclaims above $35",
+            "Resting limit sell 5 sh at $36 for T1, or sell the same 5 sh if price breaks below $34.09 — harvest",
+            "Sell remaining 5 sh limit $34.12 if it drops below $34.09 — exit",
+        ]
+        for body in waiting:
+            with self.subTest(body=body):
+                self.check(f"- **[TRIM] UMAC** — {body}", "CONDITIONAL", one(f"- **[TRIM] UMAC** — {body}")["levels"])
+
     def test_sell_now_keeps_its_protective_stop_as_a_stop(self):
         self.check("- [TRIM] NVDA — 25% now, stop $92 on the rest", "UNCONDITIONAL", {"stop": "92"}, 120, "NO_CONDITION")
 
