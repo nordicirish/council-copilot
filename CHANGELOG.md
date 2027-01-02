@@ -11,6 +11,10 @@ All notable engineering, architecture, UI, and governance changes to `gemini_cli
 ### Test fix: the sector rotation route test no longer touches real data (`tests/test_sector_rotation.py`)
 - It ran the real threshold reset, which would have discarded any pending sector rotation suggestion, and used the real alert list. Both now use temporary files, and the test checks that a reset clears a pending suggestion.
 
+### Fix: more account amounts are hidden in Council text (`python/balance_redaction.py`)
+- The Human Assessment card and the Council's search of past decisions now also hide amounts such as "NAV $250,000", profit and loss, order proceeds, the dollar side of a euro amount, and values in stored JSON text.
+- Fewer stock prices are hidden by mistake, such as "liquidity pocket to VWAP ($41.20)". Free text has no certain answer, so an unusual wording can still be missed or hide a price. Order values written beside visible share counts, without a euro amount or account word, still show.
+
 ### Feat: a warning before private figures are committed (`scripts/check_private_figures.py`)
 - Before an agent commits or pushes, added lines, and every commit not pushed yet, are compared with the local database. The approval prompt then names any file and line that may hold a real share count, average cost, amount or trade time. The figure itself is never shown, and nothing is blocked.
 - The stage gate prints the same warnings. `python scripts/check_private_figures.py --all` checks every file. Commits made outside the agents are not checked.

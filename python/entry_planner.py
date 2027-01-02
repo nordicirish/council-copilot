@@ -56,7 +56,7 @@ try:
         unscored_record_class,
         waiting_buy_reason,
     )
-    from lesson_memory import redact_balances
+    from balance_redaction import redact_balances
     from portfolio_risk import MARKET_TICKER, daily_closes
     from sec_edgar import DILUTION_FORMS, FILINGS_TTL_SEC, _is_within_72h
     from size_limits import LOOKBACK_SESSIONS, _limit as compute_merton_limit
@@ -95,7 +95,7 @@ except ImportError:
         unscored_record_class,
         waiting_buy_reason,
     )
-    from python.lesson_memory import redact_balances
+    from python.balance_redaction import redact_balances
     from python.portfolio_risk import MARKET_TICKER, daily_closes
     from python.sec_edgar import DILUTION_FORMS, FILINGS_TTL_SEC, _is_within_72h
     from python.size_limits import LOOKBACK_SESSIONS, _limit as compute_merton_limit

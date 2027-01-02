@@ -39,12 +39,14 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 try:
     from atomic_io import atomic_write_json
+    from balance_redaction import redact_balances
     from decision_backtester import backtest_decision_log, decision_key, scored_decisions
 except ImportError:  # pragma: no cover - package-mode import
     from python.atomic_io import atomic_write_json
+    from python.balance_redaction import redact_balances
     from python.decision_backtester import backtest_decision_log, decision_key, scored_decisions
 
-INDEX_VERSION = 1
+INDEX_VERSION = 2  # raise when the indexed text changes: vectors are keyed by source entry, not by text
 DEFAULT_INDEX_PATH = os.path.join("cache", "lesson_memory_index.json")
 DEFAULT_CONTEXT_DIR = "context"
 DEFAULT_MODEL_ID = "BAAI/bge-small-en-v1.5"
@@ -57,6 +59,7 @@ MAX_RESULT_CHARS = 3000
 MAX_TOP_K = 10
 MAX_QUERY_CHARS = 400
 DOC_TEXT_MAX_CHARS = 1500
+DECISION_TEXT_SCAN_CHARS = 6000
 SNIPPET_MAX_CHARS = 420
 SNIPPET_MIN_CHARS = 90
 
@@ -73,14 +76,6 @@ _QUERY_TICKER_RE = re.compile(r"\$?\b([A-Z]{1,5})\b")
 _TICKER_OK_RE = re.compile(r"^[A-Z0-9.\-\^]{1,12}$")
 _MD_NOISE_RE = re.compile(r"[*#>`|_~]+")
 _WS_RE = re.compile(r"\s+")
-# Cash balances are redacted from decision-log prose before indexing (EUR amounts always; any
-# currency amount shortly after a cash/liquidity phrase). Stock prices like "$72.33" are kept.
-_EUR_AMOUNT_RE = re.compile(r"€\s?\d[\d,]*(?:\.\d+)?(?:\s?EUR\b)?|\b\d[\d,]*(?:\.\d+)?\s?EUR\b")
-_CASH_CTX_RE = re.compile(
-    r"(?i)(\b(?:cash|liquidity|unallocated|balance|buying power|dry powder)\b[^.;\n]{0,60}?)"
-    r"(\$\s?\d[\d,]*(?:\.\d+)?(?:\s?USD\b)?)"
-)
-_REDACTED = "[balance redacted]"
 _NON_TICKERS = frozenset({"SESSION", "PORTFOLIO", "HOLD", "TRIM", "SELL", "BUY", "EXIT", "VWAP", "HOD", "LOD",
                           "RSI", "GEX", "EUR", "USD", "RTH", "ATR", "MACD", "AI", "ETF", "FOMC", "CPI", "EPS",
                           "SEC", "NOT", "AND", "THE", "FOR", "NEW", "ALL", "NONE", "LONG", "SHORT", "WAC", "VIX"})
@@ -103,12 +98,6 @@ def _canonical_sha(obj: Any) -> str:
 def _clean_text(raw: Any, max_chars: int = DOC_TEXT_MAX_CHARS) -> str:
     text = _MD_NOISE_RE.sub(" ", str(raw or ""))
     return _WS_RE.sub(" ", text).strip()[:max_chars]
-
-
-def redact_balances(text: str) -> str:
-    """Strip cash/liquidity balances from free text (applied to every decision-log document)."""
-    out = _EUR_AMOUNT_RE.sub(_REDACTED, str(text or ""))
-    return _CASH_CTX_RE.sub(lambda m: m.group(1) + _REDACTED, out)
 
 
 def _stem(tok: str) -> str:
@@ -220,7 +209,8 @@ def _ticker_decision_docs(entries: Sequence[Any]) -> List[Dict[str, Any]]:
 
 
 def _clean_decision_text(raw: Any) -> str:
-    return redact_balances(_clean_text(raw))
+    # Before shortening and removing markup, so an amount is never judged without the words around it.
+    return _clean_text(redact_balances(str(raw or "")[:DECISION_TEXT_SCAN_CHARS]))
 
 
 def _decision_docs(entries: Sequence[Any]) -> List[Dict[str, Any]]:

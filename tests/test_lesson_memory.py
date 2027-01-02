@@ -150,6 +150,12 @@ class TestDocumentNormalization(unittest.TestCase):
         self.assertNotIn("2,359.80", out)
         self.assertNotIn("2,548.58", out)
 
+    def test_decision_text_is_redacted_before_it_is_shortened(self):
+        text = "x " * 742 + "NAV $250,000 today"  # the cut falls inside the amount
+        out = lesson_memory._clean_decision_text(text)
+        self.assertLessEqual(len(out), lesson_memory.DOC_TEXT_MAX_CHARS)
+        self.assertNotRegex(out, r"\d")
+
 
 class TestLexicalSearch(LessonMemoryTestBase):
     def test_ticker_boosted_recall(self):
@@ -220,7 +226,7 @@ class TestIncrementalRebuild(LessonMemoryTestBase):
         self._memory(use_dense=True, embedder=emb).ensure_index()
         with open(self.index_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        self.assertEqual(data["version"], 1)
+        self.assertEqual(data["version"], lesson_memory.INDEX_VERSION)
         self.assertEqual(data["doc_count"], 7)
         self.assertTrue(all(":" in k for k in data["items"]))
         self.assertTrue(any(k.startswith("trade_lessons.json:") for k in data["items"]))
